@@ -1,5 +1,4 @@
 import 'package:connect_now/binding/binding.dart';
-import 'package:connect_now/binding/home_binding.dart';
 import 'package:connect_now/screen/screen.dart';
 import 'package:get/get.dart';
 
@@ -17,4 +16,15 @@ final List<GetPage> appPages = [
       binding: HomeBinding()
   ),
 
+  GetPage(
+      name: AttendanceScreen.pageId,
+      page: ()=> AttendanceScreen(),
+      binding: AttendanceBinding()
+  ),
+
+  // GetPage(
+  //     name: CreateAttendanceScreen.pageId,
+  //     page: ()=> CreateAttendanceScreen(),
+  //     binding: AttendanceBinding()
+  // )
 ];

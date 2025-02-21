@@ -1,4 +1,4 @@
-package com.example.connect_now
+package com.example.attendance
 
 import io.flutter.embedding.android.FlutterActivity
 

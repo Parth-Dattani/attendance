@@ -1,8 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.example.connect_now"
+    package="com.example.attendance"
     >
     <application
-        android:label="connect_now"
+        android:label="Attendance"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

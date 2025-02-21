@@ -38,6 +38,9 @@ dependencies:
   get:
   flutter_screenutil: ^5.9.3
   shared_preferences:
+  path_provider:
+  sqflite:
+  intl:
 
 dev_dependencies:
   flutter_test:
