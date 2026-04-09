@@ -30,3 +30,18 @@ raghurajsinh2509@gmail.com
 admin
 hjdjam.2020@gmail.com
 123456
+
+
+set hapa office
+lat 22.4780031
+
+lng 70.1098635
+
+radius 1000
+
+My Home
+lat  22.4641337
+
+lng 70.0560543
+
+radius 1000

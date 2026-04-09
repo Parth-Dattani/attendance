@@ -1,19 +1,49 @@
-import '../utils/utils.dart';
-import 'controller.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:get/get.dart';
 
-class HomeController extends BaseController{
+import '../screen/screen.dart';
+import '../utils/utils.dart';
+
+class HomeController extends GetxController {
+  final isLoading = false.obs;
+  final displayName = ''.obs;
+  final userEmail = ''.obs;
+  final userRole = 'user'.obs;
+
+  @override
+  void onInit() {
+    super.onInit();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    userEmail.value = user.email ?? '';
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+      if (doc.exists) {
+        displayName.value = doc.get('name')?.toString() ?? '';
+        userRole.value = doc.get('role')?.toString() ?? 'user';
+      }
+    } catch (_) {}
+  }
 
   Future<void> logout() async {
     isLoading.value = true;
-
-    await sharedPreferencesHelper.clearPrefData();
-    await sharedPreferencesHelper.clearPrefDataByKey('email');
-    await sharedPreferencesHelper.clearPrefDataByKey('password');
-    await sharedPreferencesHelper.clearPrefDataByKey('isLogin');
-
-    ////Get.offAllNamed(LoginScreen.pageId);
-
-    isLoading.value = false;
+    try {
+      await FirebaseAuth.instance.signOut();
+      await sharedPreferencesHelper.clearPrefData();
+      await sharedPreferencesHelper.clearPrefDataByKey('email');
+      await sharedPreferencesHelper.clearPrefDataByKey('password');
+      await sharedPreferencesHelper.clearPrefDataByKey('isLogin');
+      Get.offAllNamed(LoginScreen.pageId);
+    } finally {
+      isLoading.value = false;
+    }
   }
-
 }

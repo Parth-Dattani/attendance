@@ -1,13 +1,14 @@
+import 'package:connect_now/constant/color_config.dart';
 import 'package:connect_now/routs.dart';
-import 'package:connect_now/screen/attendance_screen.dart';
 import 'package:connect_now/screen/splash_screen.dart';
 import 'package:connect_now/utils/shared_preferences_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get_navigation/src/root/get_material_app.dart';
+
 import 'firebase_options.dart';
 import 'package:firebase_core/firebase_core.dart';
 
-void main() async{
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
@@ -24,15 +25,25 @@ class MyApp extends StatelessWidget {
     return GetMaterialApp(
       title: 'Attendance App',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
         useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: ColorsConfig.appColor,
+          brightness: Brightness.light,
+        ),
+        scaffoldBackgroundColor: const Color(0xFFF5F5F5),
+        appBarTheme: AppBarTheme(
+          backgroundColor: ColorsConfig.appColor,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          iconTheme: const IconThemeData(color: Colors.white),
+        ),
+        floatingActionButtonTheme: const FloatingActionButtonThemeData(
+          foregroundColor: Colors.white,
+        ),
       ),
-     initialRoute: SplashScreen.pageId,
+      initialRoute: SplashScreen.pageId,
       getPages: appPages,
-      //home: AttendanceListScreen(),
       debugShowCheckedModeBanner: false,
     );
   }
 }
-
-

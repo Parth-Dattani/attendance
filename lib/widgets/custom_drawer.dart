@@ -1,152 +1,119 @@
-
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:connect_now/constant/color_config.dart';
+import 'package:connect_now/screen/screen.dart';
+import 'package:connect_now/utils/utils.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 class CommonDrawer extends StatelessWidget {
   const CommonDrawer({super.key});
 
+  Future<void> _logout() async {
+    Get.back();
+    await FirebaseAuth.instance.signOut();
+    await sharedPreferencesHelper.clearPrefData();
+    await sharedPreferencesHelper.clearPrefDataByKey('email');
+    await sharedPreferencesHelper.clearPrefDataByKey('password');
+    await sharedPreferencesHelper.clearPrefDataByKey('isLogin');
+    Get.offAllNamed(LoginScreen.pageId);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+
     return Drawer(
       child: Column(
         children: [
-          UserAccountsDrawerHeader(
-            accountName: Text("User Name"),
-            accountEmail: Text("user@example.com"),
-            currentAccountPicture: CircleAvatar(
-              backgroundColor: Colors.white,
-              child: Icon(Icons.person, size: 50, color: Colors.blue),
-            ),
+          FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+            future: user != null
+                ? FirebaseFirestore.instance.collection('users').doc(user.uid).get()
+                : null,
+            builder: (context, snapshot) {
+              final name = snapshot.data?.data()?['name']?.toString() ??
+                  user?.displayName ??
+                  'User';
+              final email = user?.email ?? '';
+              final role =
+                  snapshot.data?.data()?['role']?.toString() ?? 'user';
+
+              return UserAccountsDrawerHeader(
+                decoration: BoxDecoration(
+                  color: ColorsConfig.appColor,
+                ),
+                currentAccountPicture: CircleAvatar(
+                  backgroundColor: Colors.white,
+                  child: Text(
+                    name.isNotEmpty ? name[0].toUpperCase() : '?',
+                    style: TextStyle(
+                      fontSize: 28,
+                      color: ColorsConfig.appColor,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                accountName: Text(
+                  name,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                accountEmail: Text(
+                  email.isEmpty
+                      ? (role == 'admin' ? 'Admin' : 'Employee')
+                      : '$email · ${role == 'admin' ? 'Admin' : 'Employee'}',
+                ),
+              );
+            },
           ),
           _buildDrawerItem(
-            icon: Icons.home,
+            context: context,
+            icon: Icons.home_outlined,
             title: "Home",
-            onTap: () => Get.toNamed('/home'),
+            onTap: () {
+              Get.back();
+              Get.offAllNamed(HomeScreen.pageId);
+            },
           ),
           _buildDrawerItem(
-            icon: Icons.settings,
-            title: "Settings",
-            onTap: () => Get.toNamed('/settings'),
-          ),
-          _buildDrawerItem(
-            icon: Icons.info,
-            title: "About",
-            onTap: () => Get.toNamed('/about'),
+            context: context,
+            icon: Icons.calendar_month_rounded,
+            title: "Attendance",
+            onTap: () {
+              Get.back();
+              Get.offAllNamed(AttendanceScreen.pageId);
+            },
           ),
           const Spacer(),
           _buildDrawerItem(
+            context: context,
             icon: Icons.logout,
             title: "Logout",
-            onTap: () {
-              // Handle logout logic
-              Get.offAllNamed('/login');
-            },
+            color: ColorsConfig.errorColor,
+            onTap: _logout,
           ),
+          const SizedBox(height: 16),
         ],
       ),
     );
   }
 
-  Widget _buildDrawerItem({required IconData icon, required String title, required VoidCallback onTap}) {
+  Widget _buildDrawerItem({
+    required BuildContext context,
+    required IconData icon,
+    required String title,
+    required VoidCallback onTap,
+    Color? color,
+  }) {
+    final c = color ?? ColorsConfig.appColor;
     return ListTile(
-      leading: Icon(icon, color: Colors.blue),
-      title: Text(title, style: TextStyle(fontSize: 16)),
+      leading: Icon(icon, color: c),
+      title: Text(
+        title,
+        style: TextStyle(fontSize: 16, color: color ?? Colors.black87),
+      ),
       onTap: onTap,
     );
   }
 }
-
-
-// import 'package:flutter/material.dart';
-//
-// class CustomDrawer extends StatelessWidget {
-//   final String userName;
-//   final String userEmail;
-//   final String profileImageUrl;
-//   final bool isDarkMode;
-//   final VoidCallback onProfileTap;
-//   final VoidCallback onLogout;
-//
-//   const CustomDrawer({
-//     Key? key,
-//     required this.userName,
-//     required this.userEmail,
-//     required this.profileImageUrl,
-//     required this.isDarkMode,
-//     required this.onProfileTap,
-//     required this.onLogout,
-//   }) : super(key: key);
-//
-//   @override
-//   Widget build(BuildContext context) {
-//     return Drawer(
-//       child: Column(
-//         children: [
-//           // Drawer Header (Profile Section)
-//           UserAccountsDrawerHeader(
-//             accountName: Text(
-//               userName,
-//               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-//             ),
-//             accountEmail: Text(
-//               userEmail,
-//               style: TextStyle(fontSize: 14),
-//             ),
-//             currentAccountPicture: GestureDetector(
-//               onTap: onProfileTap,
-//               child: CircleAvatar(
-//                 backgroundImage: NetworkImage(profileImageUrl),
-//                 backgroundColor: Colors.grey[200],
-//               ),
-//             ),
-//             decoration: BoxDecoration(
-//               color: isDarkMode ? Colors.black : Colors.blueAccent,
-//             ),
-//           ),
-//
-//           // Menu Items
-//           ListTile(
-//             leading: Icon(Icons.home, color: isDarkMode ? Colors.white : Colors.black),
-//             title: Text("Home"),
-//             onTap: () {
-//               Navigator.pop(context);
-//               // Navigate to Home Screen
-//             },
-//           ),
-//           ListTile(
-//             leading: Icon(Icons.person, color: isDarkMode ? Colors.white : Colors.black),
-//             title: Text("Profile"),
-//             onTap: onProfileTap,
-//           ),
-//           ListTile(
-//             leading: Icon(Icons.settings, color: isDarkMode ? Colors.white : Colors.black),
-//             title: Text("Settings"),
-//             onTap: () {
-//               Navigator.pop(context);
-//               // Navigate to Settings Screen
-//             },
-//           ),
-//           ListTile(
-//             leading: Icon(Icons.info, color: isDarkMode ? Colors.white : Colors.black),
-//             title: Text("About"),
-//             onTap: () {
-//               Navigator.pop(context);
-//               // Navigate to About Screen
-//             },
-//           ),
-//
-//           const Spacer(),
-//
-//           // Logout Button
-//           ListTile(
-//             leading: Icon(Icons.logout, color: Colors.red),
-//             title: Text("Logout", style: TextStyle(color: Colors.red)),
-//             onTap: onLogout,
-//           ),
-//
-//           const SizedBox(height: 20),
-//         ],
-//       ),
-//     );
-//   }
-// }

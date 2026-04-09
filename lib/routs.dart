@@ -29,12 +29,6 @@ final List<GetPage> appPages = [
   ),
 
   GetPage(
-      name: SplashScreen.pageId,
-      page: ()=> SplashScreen(),
-      binding: SplashBinding()
-  ),
-
-  GetPage(
       name: AttendanceScreen.pageId,
       page: () => AttendanceScreen(),
       binding: AttendanceBinding()
