@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'package:get/get.dart';
 import '../screen/screen.dart';
+import '../utils/shared_preferences_helper.dart';
 import 'controller.dart';
 
 
@@ -25,7 +26,16 @@ class SplashController extends GetxController{
   }
 
   void checkLogin() async {
-    Get.offAndToNamed(AttendanceScreen.pageId);
+    // SharedPrefs mathi login status fetch karo
+    bool isLogin = await sharedPreferencesHelper.retrievePrefBoolData('isLogin');
+
+    if (isLogin) {
+      // Jo login hoy to direct Attendance Screen
+      Get.offAllNamed(AttendanceScreen.pageId);
+    } else {
+      // Jo login na hoy to Login Screen par jao
+      Get.offAllNamed(LoginScreen.pageId);
+    }
   }
 
   void restartAnimation() {

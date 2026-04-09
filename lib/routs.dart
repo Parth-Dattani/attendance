@@ -17,14 +17,26 @@ final List<GetPage> appPages = [
   ),
 
   GetPage(
-      name: AttendanceScreen.pageId,
-      page: ()=> AttendanceScreen(),
-      binding: AttendanceBinding()
+      name: LoginScreen.pageId,
+      page: ()=> LoginScreen(),
+      binding: LoginBinding()
   ),
 
-  // GetPage(
-  //     name: CreateAttendanceScreen.pageId,
-  //     page: ()=> CreateAttendanceScreen(),
-  //     binding: AttendanceBinding()
-  // )
+  GetPage(
+      name: RegisterScreen.pageId,
+      page: ()=> RegisterScreen(),
+      binding: RegisterBinding()
+  ),
+
+  GetPage(
+      name: SplashScreen.pageId,
+      page: ()=> SplashScreen(),
+      binding: SplashBinding()
+  ),
+
+  GetPage(
+      name: AttendanceScreen.pageId,
+      page: () => AttendanceScreen(),
+      binding: AttendanceBinding()
+  ),
 ];

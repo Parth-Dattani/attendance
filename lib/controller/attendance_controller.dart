@@ -1,276 +1,385 @@
 
 import 'package:connect_now/controller/base_controller.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import '../database/db_helper.dart';
 
-class AttendanceController extends BaseController {
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
+
+import '../utils/shared_preferences_helper.dart';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
+import 'package:geolocator/geolocator.dart';
+import '../utils/shared_preferences_helper.dart'; // તમારો પાથ ચેક કરી લેજો
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
+import 'package:geolocator/geolocator.dart';
+import '../utils/shared_preferences_helper.dart'; // તમારો પાથ ચેક કરી લેજો
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
+import 'package:geolocator/geolocator.dart';
+import '../utils/shared_preferences_helper.dart';
+
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
+import 'package:geolocator/geolocator.dart';
+import '../utils/shared_preferences_helper.dart'; // તમારો પાથ ચેક કરી લેજો
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
+import 'package:geolocator/geolocator.dart';
+import '../utils/shared_preferences_helper.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
+import 'package:geolocator/geolocator.dart';
+import '../utils/shared_preferences_helper.dart';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
+import 'package:geolocator/geolocator.dart';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
+import 'package:geolocator/geolocator.dart';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
+import 'package:geolocator/geolocator.dart';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
+import 'package:geolocator/geolocator.dart';
+
+class AttendanceController extends GetxController {
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+
+  // રિયલ-ટાઇમ ડેટા લિસ્ટ અને લોડિંગ સ્ટેટ
   var attendanceList = <Map<String, dynamic>>[].obs;
+  var isLoading = true.obs;
+  var userRole = 'user'.obs;
   final DateFormat formatter = DateFormat('dd MMM yyyy hh:mm a');
 
-  var isAbsent = false.obs;
-  var isLate = false.obs;
-  var isEarlyClockOut = false.obs;
-  var clockInTime = Rxn<DateTime>();
-  var clockOutTime = Rxn<DateTime>();
-  var nameController = TextEditingController();
-  var remarkController = TextEditingController();
-  final _formKey = GlobalKey<FormState>();
+  // --- ડાયનેમિક ઓફિસ લોકેશન વેરીએબલ્સ ---
+  var officeLat = 0.0.obs;
+  var officeLng = 0.0.obs;
+  var officeRadius = 100.0.obs; // ડિફોલ્ટ ૧૦૦ મીટર રેન્જ
 
+  // સમય પસંદગી માટેના વેરીએબલ્સ
+  var isAutoTime = true.obs;
+  var selectedClockIn = DateTime.now().obs;
+  var selectedClockOut = DateTime.now().obs;
+
+  // હાજરીના સ્ટેટસ વેરીએબલ્સ
+  var isCheckedIn = false.obs;
+  var isCheckedOut = false.obs;
+  var todayRecordId = "".obs;
 
   @override
   void onInit() {
     super.onInit();
-    fetchAttendance();
+    // ૧. પહેલા ઓફિસ લોકેશન ડેટાબેઝમાંથી લોડ કરો
+    fetchOfficeLocation();
+
+    // ૨. ઓથોરાઈઝેશન સ્ટેટ લિસનર
+    FirebaseAuth.instance.authStateChanges().listen((user) {
+      if (user != null) {
+        initialDataLoad();
+      }
+    });
   }
 
-  Future<void> fetchAttendance() async {
-    isLoading.value = true;
-    final records = await AttendanceDatabase.instance.fetchAttendance();
-    attendanceList.assignAll(records);
-    isLoading.value = false;
-  }
-
-  Future<void> addOrUpdateAttendance(Map<String, dynamic> data) async {
-    await AttendanceDatabase.instance.addOrUpdateAttendance(data);
-    fetchAttendance();
-  }
-
-  Future<void> deleteAttendance(String id) async {
-    await AttendanceDatabase.instance.deleteAttendance(id);
-    fetchAttendance();
-  }
-
-  void deleteAttendanceLocally(String recordId) {
-    attendanceList.removeWhere((record) => record['id'] == recordId);
-  }
-
-  static String formatTime(String? time) {
-    if (time == null || time.isEmpty) return "Not Set";
+  // --- Firestore માંથી ઓફિસ લોકેશન ફેચ કરવું ---
+  Future<void> fetchOfficeLocation() async {
     try {
-      DateFormat inputFormat = time.length > 5 ? DateFormat("HH:mm:ss") : DateFormat("HH:mm");
-      DateFormat outputFormat = DateFormat("hh:mm a");
-      DateTime parsedTime = inputFormat.parse(time);
-      return outputFormat.format(parsedTime);
+      DocumentSnapshot doc = await _firestore.collection('settings').doc('office_location').get();
+      if (doc.exists) {
+        officeLat.value = doc.get('lat') ?? 0.0;
+        officeLng.value = doc.get('lng') ?? 0.0;
+        officeRadius.value = (doc.get('radius') ?? 100).toDouble();
+        debugPrint("Office Location Loaded: ${officeLat.value}, ${officeLng.value}");
+      } else {
+        debugPrint("Office location document not found in Firestore!");
+      }
     } catch (e) {
-      print("Error parsing time: $e");
-      return "Invalid Time";
+      debugPrint("Error fetching office location: $e");
     }
   }
 
+  // ૧. મહિનાના કુલ પ્રેઝન્ટ દિવસો (Unique Days)
+  int get monthlyPresentDays {
+    DateTime now = DateTime.now();
+    // જે દિવસોમાં ઓછામાં ઓછી એક એન્ટ્રી હોય તેવા યુનિક દિવસો ગણો
+    return attendanceList
+        .where((record) => DateTime.parse(record['clockInTime']).month == now.month)
+        .map((record) => DateFormat('yyyy-MM-dd').format(DateTime.parse(record['clockInTime'])))
+        .toSet()
+        .length;
+  }
+
+// ૨. મહિનાના કુલ વર્કિંગ કલાકો (Total Monthly Hours)
+  String get monthlyTotalHours {
+    int totalMinutes = 0;
+    DateTime now = DateTime.now();
+
+    var monthlyRecords = attendanceList.where(
+          (record) => DateTime.parse(record['clockInTime']).month == now.month && record['totalHours'] != null,
+    ).toList();
+
+    for (var record in monthlyRecords) {
+      List<String> parts = record['totalHours'].split(':');
+      if (parts.length == 2) {
+        totalMinutes += (int.parse(parts[0]) * 60) + int.parse(parts[1]);
+      }
+    }
+
+    int hours = totalMinutes ~/ 60;
+    int minutes = totalMinutes % 60;
+    return "${hours}h ${minutes}m";
+  }
+
+  // 1. Chalu mahina ma aaj sudhi ma ketla Sunday gaya te ganva mate
+  int get _sundaysTillNow {
+    DateTime now = DateTime.now();
+    int count = 0;
+    for (int i = 1; i <= now.day; i++) {
+      if (DateTime(now.year, now.month, i).weekday == DateTime.sunday) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+// ૩. મહિનાના અંદાજિત એબસન્ટ દિવસો (Working days - Present days) (Sunday sivay na)
+  int get monthlyAbsentDays {
+    DateTime now = DateTime.now();
+
+    // Total divas (aaj sudhi na) - Sundays - Present Days
+    int workingDaysTillNow = now.day - _sundaysTillNow;
+    int absent = workingDaysTillNow - monthlyPresentDays;
+
+    return absent < 0 ? 0 : absent; // Jo extra kam karyu hoy to 0 batavshe
+  }
+
+  // મહિનાના સરેરાશ કામના કલાકો ગણવા માટે
+  String get averageDailyHours {
+    if (monthlyPresentDays == 0) return "0h 0m";
+
+    // કુલ મિનિટ્સ કાઢો
+    int totalMinutes = 0;
+    var monthlyRecords = attendanceList.where(
+          (record) => DateTime.parse(record['clockInTime']).month == DateTime.now().month && record['totalHours'] != null,
+    ).toList();
+
+    for (var record in monthlyRecords) {
+      List<String> parts = record['totalHours'].split(':');
+      if (parts.length == 2) {
+        totalMinutes += (int.parse(parts[0]) * 60) + int.parse(parts[1]);
+      }
+    }
+
+    // સરેરાશ મિનિટ્સ = કુલ મિનિટ્સ / હાજર દિવસો
+    int avgMinutes = totalMinutes ~/ monthlyPresentDays;
+    int h = avgMinutes ~/ 60;
+    int m = avgMinutes % 60;
+
+    return "${h}h ${m}m";
+  }
+
+  // છેલ્લા ૭ દિવસના કામના કલાકોનો ડેટા
+  List<double> get weeklyData {
+    List<double> last7Days = List.filled(7, 0.0);
+    DateTime today = DateTime.now();
+
+    for (int i = 0; i < 7; i++) {
+      DateTime date = today.subtract(Duration(days: i));
+      String dateStr = DateFormat('yyyy-MM-dd').format(date);
+
+      var records = attendanceList.where((r) => r['clockInTime'].toString().contains(dateStr)).toList();
+
+      int dailyMinutes = 0;
+      for (var r in records) {
+        if (r['totalHours'] != null) {
+          List<String> p = r['totalHours'].split(':');
+          dailyMinutes += (int.parse(p[0]) * 60) + int.parse(p[1]);
+        }
+      }
+      // કલાકોમાં ફેરવો (દા.ત. ૮ કલાક ૩૦ મિનિટ = ૮.૫)
+      last7Days[6 - i] = dailyMinutes / 60;
+    }
+    return last7Days;
+  }
+
+  // ૩. શરૂઆતનો ડેટા લોડ કરવો (રોલ અને અટેન્ડન્સ)
+  Future<void> initialDataLoad() async {
+    try {
+      isLoading.value = true;
+      String uid = FirebaseAuth.instance.currentUser!.uid;
+
+      DocumentSnapshot userDoc = await _firestore.collection('users').doc(uid).get();
+      if (userDoc.exists) {
+        userRole.value = userDoc.get('role') ?? 'user';
+      }
+
+      startAttendanceStream();
+    } catch (e) {
+      isLoading.value = false;
+      debugPrint("Error loading initial data: $e");
+    }
+  }
+
+  // ૪. Firestore માંથી રિયલ-ટાઇમ ડેટા મેળવવો
+  void startAttendanceStream() {
+    String? uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+
+    Query query = _firestore.collection('attendance');
+    if (userRole.value != 'admin') {
+      query = query.where('uid', isEqualTo: uid);
+    }
+
+    query.orderBy('timestamp', descending: true)
+        .snapshots()
+        .listen((snapshot) {
+      var tempList = snapshot.docs.map((doc) {
+        var data = doc.data() as Map<String, dynamic>;
+        data['id'] = doc.id;
+        return data;
+      }).toList();
+
+      attendanceList.assignAll(tempList);
+      checkTodayStatus();
+      isLoading.value = false;
+    }, onError: (error) {
+      isLoading.value = false;
+      debugPrint("Firestore Listener Error: $error");
+    });
+  }
+
+  // ૫. આજનું સ્ટેટસ ચેક કરવું (Multiple Entry Logic)
+  void checkTodayStatus() {
+    DateTime now = DateTime.now();
+    String todayDate = DateFormat('yyyy-MM-dd').format(now);
+
+    var todayRecords = attendanceList.where(
+          (record) => record['clockInTime'].toString().contains(todayDate),
+    ).toList();
+
+    if (todayRecords.isNotEmpty) {
+      var latestRecord = todayRecords.first;
+      if (latestRecord['clockOutTime'] == null) {
+        isCheckedIn.value = true;
+        isCheckedOut.value = false;
+        todayRecordId.value = latestRecord['id'] ?? "";
+      } else {
+        isCheckedIn.value = false;
+        isCheckedOut.value = false;
+        todayRecordId.value = "";
+      }
+    } else {
+      isCheckedIn.value = false;
+      isCheckedOut.value = false;
+      todayRecordId.value = "";
+    }
+  }
+
+  // ૬. ડેશબોર્ડ માટે આજના કુલ કલાકો ગણવા
+  String get todayTotalHours {
+    int totalMinutes = 0;
+    DateTime now = DateTime.now();
+    String todayDate = DateFormat('yyyy-MM-dd').format(now);
+
+    var todayRecords = attendanceList.where(
+          (record) => record['clockInTime'].toString().contains(todayDate) && record['totalHours'] != null,
+    ).toList();
+
+    for (var record in todayRecords) {
+      List<String> parts = record['totalHours'].split(':');
+      if (parts.length == 2) {
+        totalMinutes += (int.parse(parts[0]) * 60) + int.parse(parts[1]);
+      }
+    }
+
+    int hours = totalMinutes ~/ 60;
+    int minutes = totalMinutes % 60;
+    return "${hours.toString().padLeft(2, '0')}h ${minutes.toString().padLeft(2, '0')}m";
+  }
+
+  // ૭. લોકેશન વેરિફિકેશન (હવે ડાયનેમિક વેલ્યુ વાપરશે)
+  Future<bool> checkLocation() async {
+    LocationPermission permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.deniedForever) return false;
+
+    Position position = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
+
+    // ડાયનેમિક વેલ્યુનો ઉપયોગ
+    double distance = Geolocator.distanceBetween(
+        position.latitude, position.longitude,
+        officeLat.value, officeLng.value
+    );
+
+    return distance <= officeRadius.value;
+  }
+
+  void toggleTimeMode(bool value) {
+    isAutoTime.value = value;
+    if (value) {
+      selectedClockIn.value = DateTime.now();
+      selectedClockOut.value = DateTime.now();
+    }
+  }
+
+  Future<void> logout() async {
+    await FirebaseAuth.instance.signOut();
+    Get.offAllNamed('/LoginScreen');
+  }
+
+  Future<void> deleteAttendance(String id) async {
+    try {
+      await _firestore.collection('attendance').doc(id).delete();
+      Get.snackbar("Deleted", "Record removed successfully", backgroundColor: Colors.green, colorText: Colors.white);
+    } catch (e) {
+      Get.snackbar("Error", "Delete failed: $e", backgroundColor: Colors.red, colorText: Colors.white);
+    }
+  }
 }
-
-
-///Code Work
-// class AttendanceController extends GetxController {
-//   var attendanceList = <Map<String, dynamic>>[].obs;
-//   late Database _db;
-//
-//   @override
-//   void onInit() {
-//     super.onInit();
-//     _initDB();
-//   ///fetchAttendanceRecords();
-//   }
-//
-//   void fetchAttendanceRecords() {
-//     attendanceList.assignAll([
-//       {
-//         'id': 1,
-//         'name': 'John Doe',
-//         'clockInTime': '08:30',
-//         'clockOutTime': '17:00',
-//       },
-//       {
-//         'id': 2,
-//         'name': 'Jane Smith',
-//         'clockInTime': '09:15',
-//         'clockOutTime': '18:30',
-//       },
-//       {
-//         'id': 3,
-//         'name': 'Michael Johnson',
-//         'clockInTime': '10:00',
-//         'clockOutTime': '19:00',
-//       },
-//     ]);
-//   }
-//
-//
-//
-//   Future<void> _initDB() async {
-//     String path = join(await getDatabasesPath(), 'attendance.db');
-//     _db = await openDatabase(
-//       path,
-//       version: 1,
-//       onCreate: (db, version) async {
-//         await db.execute('''
-//           CREATE TABLE attendance (
-//             id TEXT PRIMARY KEY,
-//             name TEXT,
-//             clockInTime TEXT,
-//             clockOutTime TEXT,
-//             isLate INTEGER,
-//             isEarlyClockOut INTEGER,
-//             isAbsent INTEGER DEFAULT 0,
-//             absentRemark TEXT
-//           )
-//         ''');
-//       },
-//     );
-//     fetchAttendance();
-//   }
-//
-//   Future<void> fetchAttendance() async {
-//     final List<Map<String, dynamic>> records = await _db.query('attendance');
-//     attendanceList.assignAll(records);
-//   }
-//   /// Fetch records and convert DateTime fields
-//   // Future<void> fetchAttendance() async {
-//   //   final List<Map<String, dynamic>> records = await _db.query('attendance');
-//   //
-//   //   // Convert DateTime string to DateTime object
-//   //   attendanceList.assignAll(records.map((record) {
-//   //     return {
-//   //       'id': record['id'],
-//   //       'name': record['name'],
-//   //       'clockInTime': record['clockInTime'] != null
-//   //           ? DateTime.parse(record['clockInTime'])
-//   //           : null,
-//   //       'clockOutTime': record['clockOutTime'] != null
-//   //           ? DateTime.parse(record['clockOutTime'])
-//   //           : null,
-//   //       'isLate': record['isLate'],
-//   //       'isEarlyClockOut': record['isEarlyClockOut'],
-//   //       'absentRemark': record['absentRemark'],
-//   //     };
-//   //   }).toList());
-//   // }
-//
-//   Future<void> addOrUpdateAttendance(Map<String, dynamic> data) async {
-//     await _db.insert('attendance', data, conflictAlgorithm: ConflictAlgorithm.replace);
-//     fetchAttendance();
-//   }
-//
-//   /// Add or update attendance record
-//   // Future<void> addOrUpdateAttendance(Map<String, dynamic> data) async {
-//   //   await _db.insert(
-//   //     'attendance',
-//   //     {
-//   //       'id': data['id'],
-//   //       'name': data['name'],
-//   //       'clockInTime': (data['clockInTime'] as DateTime?)?.toIso8601String(),
-//   //       'clockOutTime': (data['clockOutTime'] as DateTime?)?.toIso8601String(),
-//   //       'isLate': data['isLate'],
-//   //       'isEarlyClockOut': data['isEarlyClockOut'],
-//   //       'absentRemark': data['absentRemark'],
-//   //     },
-//   //     conflictAlgorithm: ConflictAlgorithm.replace,
-//   //   );
-//   //   fetchAttendance();
-//   // }
-//
-//   Future<void> deleteAttendance(String id) async {
-//     print("Idddd Delterf:---------${id}");
-//     await _db.delete('attendance', where: 'id = ?', whereArgs: [id]);
-//     fetchAttendance();
-//   }
-//
-//   void deleteAttendance2(String recordId) {
-//     attendanceList.removeWhere((record) => record['id'] == recordId);
-//   }
-//
-// }
-
-////code Work
-
-// import 'package:get/get.dart';
-// import 'package:shared_preferences/shared_preferences.dart';
-// import 'dart:convert';
-// import '../model/user_model.dart';
-//
-// class AttendanceController extends GetxController {
-//   var attendanceList = <UserAttendance>[].obs;
-//
-//   @override
-//   void onInit() {
-//     super.onInit();
-//     loadAttendance();
-//   }
-//
-//   Future<void> loadAttendance() async {
-//     final prefs = await SharedPreferences.getInstance();
-//     List<String>? storedData = prefs.getStringList('attendanceList');
-//
-//     if (storedData != null) {
-//       attendanceList.value =
-//           storedData.map((e) => UserAttendance.fromJson(json.decode(e))).toList();
-//     }
-//   }
-//
-//   Future<void> saveAttendance() async {
-//     final prefs = await SharedPreferences.getInstance();
-//     List<String> data =
-//     attendanceList.map((e) => json.encode(e.toJson())).toList();
-//     await prefs.setStringList('attendanceList', data);
-//   }
-//
-//   void addClockIn(String userId) {
-//     var attendance = UserAttendance(userId: userId, clockIn: DateTime.now());
-//     attendanceList.add(attendance);
-//     saveAttendance();
-//   }
-//
-//   void updateClockIn(String userId, DateTime newTime) {
-//     int index = attendanceList.indexWhere((a) => a.userId == userId);
-//     if (index != -1) {
-//       attendanceList[index].clockIn = newTime;
-//       attendanceList[index].isLate = newTime.hour >= 9;
-//       attendanceList.refresh();
-//       saveAttendance();
-//     }
-//   }
-//
-//   void addClockOut(String userId) {
-//     int index = attendanceList.indexWhere((a) => a.userId == userId);
-//     if (index != -1) {
-//       attendanceList[index].clockOut = DateTime.now();
-//       attendanceList[index].isEarly = attendanceList[index].clockOut!.hour < 17;
-//       attendanceList.refresh();
-//       saveAttendance();
-//     }
-//   }
-//
-//   void updateClockOut(String userId, DateTime newTime) {
-//     int index = attendanceList.indexWhere((a) => a.userId == userId);
-//     if (index != -1) {
-//       attendanceList[index].clockOut = newTime;
-//       attendanceList.refresh();
-//       saveAttendance();
-//     }
-//   }
-//
-//   void markAbsent(String userId, String remark) {
-//     var attendance = UserAttendance(userId: userId, remark: remark);
-//     attendanceList.add(attendance);
-//     saveAttendance();
-//   }
-//
-//   void deleteRecord(String userId) {
-//     attendanceList.removeWhere((a) => a.userId == userId);
-//     saveAttendance();
-//   }
-// }
-
-
-///
-// void addOrUpdateAttendance(Map<String, dynamic> record) {
-//   int index = attendanceList.indexWhere((rec) => rec['id'] == record['id']);
-//   if (index != -1) {
-//     attendanceList[index] = record;
-//   } else {
-//     attendanceList.add(record);
-//   }
-//   attendanceList.refresh(); // Ensure UI updates
-// }

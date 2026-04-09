@@ -22,10 +22,14 @@ class SplashScreen extends GetView<SplashController> {
               child: child,
             );
           },
+          // SplashScreen na build function ma:
           onEnd: () {
-            Future.delayed(Duration(milliseconds: 100), () {
-              Get.find<SplashController>().restartAnimation();
-            });
+            // Check karo ke controller memory ma che ke nahi
+            if (Get.isRegistered<SplashController>()) {
+              Future.delayed(const Duration(milliseconds: 100), () {
+                Get.find<SplashController>().restartAnimation();
+              });
+            }
           },
           child: Text(
             "Attendance",
