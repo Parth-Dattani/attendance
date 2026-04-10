@@ -23,22 +23,40 @@ class CommonDrawer extends StatelessWidget {
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
 
-    return Drawer(
-      child: Column(
-        children: [
-          FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-            future: user != null
-                ? FirebaseFirestore.instance.collection('users').doc(user.uid).get()
-                : null,
-            builder: (context, snapshot) {
-              final name = snapshot.data?.data()?['name']?.toString() ??
-                  user?.displayName ??
-                  'User';
-              final email = user?.email ?? '';
-              final role =
-                  snapshot.data?.data()?['role']?.toString() ?? 'user';
+    if (user == null) {
+      return Drawer(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'Not signed in',
+              style: TextStyle(color: Colors.grey[700]),
+            ),
+          ),
+        ),
+      );
+    }
 
-              return UserAccountsDrawerHeader(
+    return Drawer(
+      child: FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        future:
+            FirebaseFirestore.instance.collection('users').doc(user.uid).get(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          final data = snapshot.data?.data();
+          final name = data?['name']?.toString() ??
+              user.displayName ??
+              'User';
+          final email = user.email ?? '';
+          final role = data?['role']?.toString() ?? 'user';
+          final isAdmin = role == 'admin';
+
+          return Column(
+            children: [
+              UserAccountsDrawerHeader(
                 decoration: BoxDecoration(
                   color: ColorsConfig.appColor,
                 ),
@@ -61,40 +79,50 @@ class CommonDrawer extends StatelessWidget {
                 ),
                 accountEmail: Text(
                   email.isEmpty
-                      ? (role == 'admin' ? 'Admin' : 'Employee')
-                      : '$email · ${role == 'admin' ? 'Admin' : 'Employee'}',
+                      ? (isAdmin ? 'Admin' : 'Employee')
+                      : '$email · ${isAdmin ? 'Admin' : 'Employee'}',
                 ),
-              );
-            },
-          ),
-          _buildDrawerItem(
-            context: context,
-            icon: Icons.home_outlined,
-            title: "Home",
-            onTap: () {
-              Get.back();
-              Get.offAllNamed(HomeScreen.pageId);
-            },
-          ),
-          _buildDrawerItem(
-            context: context,
-            icon: Icons.calendar_month_rounded,
-            title: "Attendance",
-            onTap: () {
-              Get.back();
-              Get.offAllNamed(AttendanceScreen.pageId);
-            },
-          ),
-          const Spacer(),
-          _buildDrawerItem(
-            context: context,
-            icon: Icons.logout,
-            title: "Logout",
-            color: ColorsConfig.errorColor,
-            onTap: _logout,
-          ),
-          const SizedBox(height: 16),
-        ],
+              ),
+              _buildDrawerItem(
+                context: context,
+                icon: Icons.home_outlined,
+                title: "Home",
+                onTap: () {
+                  Get.back();
+                  Get.offAllNamed(HomeScreen.pageId);
+                },
+              ),
+              _buildDrawerItem(
+                context: context,
+                icon: Icons.calendar_month_rounded,
+                title: "Attendance",
+                onTap: () {
+                  Get.back();
+                  Get.offAllNamed(AttendanceScreen.pageId);
+                },
+              ),
+              if (!isAdmin)
+                _buildDrawerItem(
+                  context: context,
+                  icon: Icons.face_retouching_natural,
+                  title: "Register face",
+                  onTap: () {
+                    Get.back();
+                    Get.toNamed(RegisterFaceScreen.pageId);
+                  },
+                ),
+              const Spacer(),
+              _buildDrawerItem(
+                context: context,
+                icon: Icons.logout,
+                title: "Logout",
+                color: ColorsConfig.errorColor,
+                onTap: _logout,
+              ),
+              const SizedBox(height: 16),
+            ],
+          );
+        },
       ),
     );
   }

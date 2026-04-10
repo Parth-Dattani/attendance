@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:camera/camera.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +10,9 @@ import 'package:get/get.dart';
 import '../constant/color_config.dart';
 import '../constant/text_style.dart';
 import '../controller/attendance_controller.dart';
+import '../service/cloudinary_upload_service.dart';
+import '../service/face_match_service.dart';
+import 'face_capture_screen.dart';
 
 class AttendanceDetailScreen extends StatefulWidget {
   final String? recordId;
@@ -20,6 +26,11 @@ class _AttendanceDetailScreenState extends State<AttendanceDetailScreen> {
   final AttendanceController controller = Get.find<AttendanceController>();
   final TextEditingController nameController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
+  XFile? _faceImage;
+
+  bool get _isEmployee => controller.userRole.value != 'admin';
+  /// Employees must always capture face + match registered photo (no "Normal" bypass).
+  bool get _requireFace => _isEmployee;
 
   @override
   void initState() {
@@ -107,6 +118,68 @@ class _AttendanceDetailScreenState extends State<AttendanceDetailScreen> {
                         ? (val) => controller.toggleTimeMode(val)
                         : null,
                   )),
+              Obx(() {
+                if (!_isEmployee) return const SizedBox.shrink();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 20),
+                    const Text(
+                      'Face verification',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black87,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      widget.recordId == null
+                          ? 'You must capture your face; it must match the photo you registered (☰ → Register face). Another person’s face will not pass.'
+                          : 'Check-out: same face match required as at check-in.',
+                      style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Face capture',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.black87,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (_faceImage != null)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.file(
+                          File(_faceImage!.path),
+                          height: 140,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final result = await Navigator.of(context).push<XFile>(
+                          MaterialPageRoute(
+                            fullscreenDialog: true,
+                            builder: (_) => const FaceCaptureScreen(),
+                          ),
+                        );
+                        if (result != null) {
+                          setState(() => _faceImage = result);
+                        }
+                      },
+                      icon: const Icon(Icons.camera_alt_outlined),
+                      label: Text(
+                        _faceImage == null ? 'Capture face' : 'Retake photo',
+                      ),
+                    ),
+                  ],
+                );
+              }),
               const SizedBox(height: 40),
               Obx(() {
                 bool loading = controller.isLoading.value;
@@ -143,6 +216,11 @@ class _AttendanceDetailScreenState extends State<AttendanceDetailScreen> {
 
   void _handleSave() async {
     if (!_formKey.currentState!.validate()) return;
+
+    if (_requireFace && _faceImage == null) {
+      _showErrorSnackBar('Capture your face before saving.');
+      return;
+    }
 
     try {
       controller.isLoading.value = true;
@@ -186,8 +264,68 @@ class _AttendanceDetailScreenState extends State<AttendanceDetailScreen> {
       String uid = FirebaseAuth.instance.currentUser!.uid;
       DateTime now = DateTime.now();
 
+      String? cloudinaryFaceUrl;
+      if (_requireFace && _faceImage != null) {
+        final userSnap = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .get();
+        final userData = userSnap.data();
+        final rawEmb = userData?['faceEmbedding'] as List<dynamic>?;
+        List<double>? registeredEmbedding;
+        if (rawEmb != null && rawEmb.length == 128) {
+          registeredEmbedding =
+              rawEmb.map((e) => (e as num).toDouble()).toList();
+        }
+        final registeredUrl = userData?['registeredFaceUrl'] as String?;
+
+        if (registeredEmbedding == null &&
+            (registeredUrl == null || registeredUrl.isEmpty)) {
+          controller.isLoading.value = false;
+          _showErrorSnackBar(
+            'Register your face first: menu (☰) → Register face.',
+          );
+          return;
+        }
+
+        try {
+          final bool matches;
+          if (registeredEmbedding != null) {
+            matches = await FaceMatchService.matchCapturedToRegisteredEmbedding(
+              capturedImageFile: File(_faceImage!.path),
+              registeredEmbedding: registeredEmbedding,
+            );
+          } else {
+            matches = await FaceMatchService.registeredFaceMatches(
+              capturedImageFile: File(_faceImage!.path),
+              registeredImageUrl: registeredUrl!,
+            );
+          }
+          if (!matches) {
+            controller.isLoading.value = false;
+            _showErrorSnackBar(
+              'Face does not match your registered profile. Retake in good light.',
+            );
+            return;
+          }
+        } catch (e) {
+          controller.isLoading.value = false;
+          _showErrorSnackBar('Face check failed: $e');
+          return;
+        }
+
+        try {
+          cloudinaryFaceUrl =
+              await uploadImageToCloudinary(File(_faceImage!.path));
+        } catch (e) {
+          controller.isLoading.value = false;
+          _showErrorSnackBar('Photo upload failed: $e');
+          return;
+        }
+      }
+
       if (widget.recordId == null) {
-        await FirebaseFirestore.instance.collection('attendance').add({
+        final data = <String, dynamic>{
           'uid': uid,
           'name': nameController.text.trim(),
           'clockInTime': now.toIso8601String(),
@@ -197,7 +335,17 @@ class _AttendanceDetailScreenState extends State<AttendanceDetailScreen> {
           'longitude': position.longitude,
           'totalHours': "00:00",
           'timestamp': FieldValue.serverTimestamp(),
-        });
+        };
+        if (_isEmployee) {
+          data['captureMode'] = 'image';
+        }
+        if (_requireFace) {
+          data['faceAttendanceVerified'] = true;
+          if (cloudinaryFaceUrl != null) {
+            data['faceImageUrl'] = cloudinaryFaceUrl;
+          }
+        }
+        await FirebaseFirestore.instance.collection('attendance').add(data);
       } else {
         DateTime clockIn = controller.selectedClockIn.value;
         Duration diff = now.difference(clockIn);
@@ -207,15 +355,25 @@ class _AttendanceDetailScreenState extends State<AttendanceDetailScreen> {
         String formattedTotalHours =
             "${(totalMinutes ~/ 60).toString().padLeft(2, '0')}:${(totalMinutes % 60).toString().padLeft(2, '0')}";
 
-        await FirebaseFirestore.instance
-            .collection('attendance')
-            .doc(widget.recordId)
-            .update({
+        final update = <String, dynamic>{
           'clockOutTime': now.toIso8601String(),
           'totalHours': formattedTotalHours,
           'checkOutLat': position.latitude,
           'checkOutLong': position.longitude,
-        });
+        };
+        if (_isEmployee) {
+          update['captureModeCheckout'] = 'image';
+        }
+        if (_requireFace) {
+          update['faceCheckOutVerified'] = true;
+          if (cloudinaryFaceUrl != null) {
+            update['checkOutFaceImageUrl'] = cloudinaryFaceUrl;
+          }
+        }
+        await FirebaseFirestore.instance
+            .collection('attendance')
+            .doc(widget.recordId)
+            .update(update);
       }
 
       controller.isLoading.value = false;

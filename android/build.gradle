@@ -13,6 +13,19 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
+// Force a consistent NDK version across all Android modules/plugins.
+// Some native plugins (e.g. flutter_litert) build with CMake and will fail if
+// different modules resolve different NDK versions.
+subprojects { project ->
+    def applyNdk = {
+        if (project.extensions.findByName("android") != null) {
+            project.android.ndkVersion = "27.0.12077973"
+        }
+    }
+    project.plugins.withId("com.android.application") { applyNdk() }
+    project.plugins.withId("com.android.library") { applyNdk() }
+}
+
 tasks.register("clean", Delete) {
     delete rootProject.buildDir
 }

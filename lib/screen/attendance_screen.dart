@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 
 import '../controller/attendance_controller.dart';
+import '../widgets/custom_drawer.dart';
 import 'attendance_detail_screen.dart';
 
 class AttendanceScreen extends GetView<AttendanceController> {
@@ -15,9 +16,17 @@ class AttendanceScreen extends GetView<AttendanceController> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.grey[50],
+      drawer: const CommonDrawer(),
       appBar: AppBar(
         backgroundColor: ColorsConfig.appColor,
         elevation: 0,
+        leading: Builder(
+          builder: (ctx) => IconButton(
+            onPressed: () => Scaffold.of(ctx).openDrawer(),
+            icon: const Icon(Icons.menu, color: Colors.white),
+            tooltip: 'Menu',
+          ),
+        ),
         title: Text(
           controller.userRole.value == 'admin'
               ? 'Admin Dashboard'
@@ -596,6 +605,14 @@ class AttendanceScreen extends GetView<AttendanceController> {
                   : "Pending",
             ),
             _row("Status", verified ? "In office range" : "Outside / unverified"),
+            if (record['captureMode'] != null)
+              _row("Check-in type", record['captureMode'].toString()),
+            if (record['captureModeCheckout'] != null)
+              _row("Check-out type", record['captureModeCheckout'].toString()),
+            if (record['faceAttendanceVerified'] == true)
+              _row("Face (check-in)", "Verified"),
+            if (record['faceCheckOutVerified'] == true)
+              _row("Face (check-out)", "Verified"),
           ],
         ),
         actions: [

@@ -33,4 +33,9 @@ final List<GetPage> appPages = [
       page: () => AttendanceScreen(),
       binding: AttendanceBinding()
   ),
+
+  GetPage(
+    name: RegisterFaceScreen.pageId,
+    page: () => const RegisterFaceScreen(),
+  ),
 ];
