@@ -1,8 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:connect_now/constant/color_config.dart';
 import 'package:connect_now/screen/screen.dart';
+import 'package:connect_now/service/laravel_client_api_service.dart';
+import 'package:connect_now/utils/user_role_utils.dart';
 import 'package:connect_now/utils/utils.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -11,7 +12,8 @@ class CommonDrawer extends StatelessWidget {
 
   Future<void> _logout() async {
     Get.back();
-    await FirebaseAuth.instance.signOut();
+    await LaravelClientApiService.logoutRemote();
+    AppSession.clearMemory();
     await sharedPreferencesHelper.clearPrefData();
     await sharedPreferencesHelper.clearPrefDataByKey('email');
     await sharedPreferencesHelper.clearPrefDataByKey('password');
@@ -21,9 +23,7 @@ class CommonDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
-
-    if (user == null) {
+    if (!AppSession.isLoggedIn) {
       return Drawer(
         child: Center(
           child: Padding(
@@ -37,56 +37,90 @@ class CommonDrawer extends StatelessWidget {
       );
     }
 
+    if (LaravelClientApiService.hasBearerToken) {
+      return Drawer(
+        child: _drawerColumn(
+          context,
+          name: AppSession.userName ?? 'User',
+          email: AppSession.userEmail ?? '',
+          role: AppSession.cachedApiRole ?? 'user',
+        ),
+      );
+    }
+
     return Drawer(
       child: FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-        future:
-            FirebaseFirestore.instance.collection('users').doc(user.uid).get(),
+        future: FirebaseFirestore.instance
+            .collection('users')
+            .doc(AppSession.userId!)
+            .get(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
 
           final data = snapshot.data?.data();
-          final name = data?['name']?.toString() ??
-              user.displayName ??
+          final name = AppSession.userName ??
+              data?['name']?.toString() ??
               'User';
-          final email = user.email ?? '';
-          final role = data?['role']?.toString() ?? 'user';
-          final isAdmin = role == 'admin';
+          final email = AppSession.userEmail ??
+              data?['email']?.toString() ??
+              '';
+          final role = AppSession.cachedApiRole ??
+              data?['role']?.toString() ??
+              'user';
 
-          return Column(
-            children: [
-              UserAccountsDrawerHeader(
-                decoration: BoxDecoration(
-                  color: ColorsConfig.appColor,
-                ),
-                currentAccountPicture: CircleAvatar(
-                  backgroundColor: Colors.white,
-                  child: Text(
-                    name.isNotEmpty ? name[0].toUpperCase() : '?',
-                    style: TextStyle(
-                      fontSize: 28,
-                      color: ColorsConfig.appColor,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                accountName: Text(
-                  name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                accountEmail: Text(
-                  email.isEmpty
-                      ? (isAdmin ? 'Admin' : 'Employee')
-                      : '$email · ${isAdmin ? 'Admin' : 'Employee'}',
-                ),
+          return _drawerColumn(context, name: name, email: email, role: role);
+        },
+      ),
+    );
+  }
+
+  Widget _drawerColumn(
+    BuildContext context, {
+    required String name,
+    required String email,
+    required String role,
+  }) {
+    final isAdminLike = isAdminLikeRole(role);
+    final roleLabel = isAdminLike ? 'Admin' : 'Employee';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        UserAccountsDrawerHeader(
+          decoration: BoxDecoration(
+            color: ColorsConfig.appColor,
+          ),
+          currentAccountPicture: CircleAvatar(
+            backgroundColor: Colors.white,
+            child: Text(
+              name.isNotEmpty ? name[0].toUpperCase() : '?',
+              style: TextStyle(
+                fontSize: 28,
+                color: ColorsConfig.appColor,
+                fontWeight: FontWeight.bold,
               ),
+            ),
+          ),
+          accountName: Text(
+            name,
+            style: const TextStyle(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          accountEmail: Text(
+            email.isEmpty ? roleLabel : '$email · $roleLabel',
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.zero,
+            children: [
               _buildDrawerItem(
                 context: context,
                 icon: Icons.home_outlined,
-                title: "Home",
+                title: 'Home',
                 onTap: () {
                   Get.back();
                   Get.offAllNamed(HomeScreen.pageId);
@@ -95,35 +129,61 @@ class CommonDrawer extends StatelessWidget {
               _buildDrawerItem(
                 context: context,
                 icon: Icons.calendar_month_rounded,
-                title: "Attendance",
+                title: 'Attendance',
                 onTap: () {
                   Get.back();
                   Get.offAllNamed(AttendanceScreen.pageId);
                 },
               ),
-              if (!isAdmin)
-                _buildDrawerItem(
-                  context: context,
-                  icon: Icons.face_retouching_natural,
-                  title: "Register face",
-                  onTap: () {
-                    Get.back();
-                    Get.toNamed(RegisterFaceScreen.pageId);
-                  },
-                ),
-              const Spacer(),
               _buildDrawerItem(
                 context: context,
-                icon: Icons.logout,
-                title: "Logout",
-                color: ColorsConfig.errorColor,
-                onTap: _logout,
+                icon: Icons.people_outline,
+                title: 'Employees',
+                onTap: () {
+                  Get.back();
+                  Get.toNamed(UserListScreen.pageId);
+                },
               ),
-              const SizedBox(height: 16),
+              _buildDrawerItem(
+                context: context,
+                icon: Icons.face_unlock_outlined,
+                title: 'Face registrations',
+                onTap: () {
+                  Get.back();
+                  Get.toNamed(EmployeeFacesScreen.pageId);
+                },
+              ),
+              if (isAdminLike)
+                _buildDrawerItem(
+                  context: context,
+                  icon: Icons.admin_panel_settings_outlined,
+                  title: 'Register employee face',
+                  onTap: () {
+                    Get.back();
+                    Get.toNamed(AdminRegisterEmployeeFaceScreen.pageId);
+                  },
+                ),
+              _buildDrawerItem(
+                context: context,
+                icon: Icons.face_retouching_natural,
+                title: 'Register face on this phone',
+                onTap: () {
+                  Get.back();
+                  Get.toNamed(RegisterFaceScreen.pageId);
+                },
+              ),
             ],
-          );
-        },
-      ),
+          ),
+        ),
+        _buildDrawerItem(
+          context: context,
+          icon: Icons.logout,
+          title: 'Logout',
+          color: ColorsConfig.errorColor,
+          onTap: _logout,
+        ),
+        const SizedBox(height: 16),
+      ],
     );
   }
 

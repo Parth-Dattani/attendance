@@ -1,20 +1,19 @@
 import 'dart:io';
 
 import 'package:camera/camera.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:connect_now/config/face_api.dart';
+import 'package:connect_now/constant/color_config.dart';
+import 'package:connect_now/service/face_match_service.dart';
+import 'package:connect_now/service/laravel_client_api_service.dart';
+import 'package:connect_now/utils/app_session.dart';
 import 'package:flutter/material.dart';
-
-import '../constant/color_config.dart';
-import '../service/cloudinary_upload_service.dart';
-import '../service/face_match_service.dart';
 import 'face_capture_screen.dart';
 
-/// One-time (or update) face photo for the signed-in user; stored in Firestore + Cloudinary.
+/// Self-service: `POST /client/employee-faces` with ML Kit / FaceNet (omit `embedding_model`).
 class RegisterFaceScreen extends StatefulWidget {
-  static const pageId = '/RegisterFaceScreen';
-
   const RegisterFaceScreen({super.key});
+
+  static const pageId = '/RegisterFaceScreen';
 
   @override
   State<RegisterFaceScreen> createState() => _RegisterFaceScreenState();
@@ -22,27 +21,21 @@ class RegisterFaceScreen extends StatefulWidget {
 
 class _RegisterFaceScreenState extends State<RegisterFaceScreen> {
   bool _busy = false;
-  String? _registeredUrl;
 
-  @override
-  void initState() {
-    super.initState();
-    _loadExisting();
-  }
-
-  Future<void> _loadExisting() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
-    final doc =
-        await FirebaseFirestore.instance.collection('users').doc(uid).get();
-    if (!mounted) return;
-    final url = doc.data()?['registeredFaceUrl'] as String?;
-    setState(() => _registeredUrl = url);
-  }
-
-  Future<void> _captureAndSave() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
+  Future<void> _captureAndRegister() async {
+    final eid = AppSession.resolvedEmployeeIdForFaceApi;
+    if (eid == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not resolve a numeric employee id for this login. '
+            'Ensure the API returns user.id / employee_id, or ask an admin to register your face.',
+          ),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
 
     final XFile? image = await Navigator.of(context).push<XFile>(
       MaterialPageRoute(
@@ -54,22 +47,20 @@ class _RegisterFaceScreenState extends State<RegisterFaceScreen> {
 
     setState(() => _busy = true);
     try {
-      final url = await uploadImageToCloudinary(File(image.path));
       final embedding =
           await FaceMatchService.embeddingFromFile(File(image.path));
-      await FirebaseFirestore.instance.collection('users').doc(uid).update({
-        'registeredFaceUrl': url,
-        'faceEmbedding': embedding,
-        'faceRegisteredAt': FieldValue.serverTimestamp(),
-      });
+      await LaravelClientApiService.registerEmployeeFace(
+        employeeId: eid,
+        embedding: embedding,
+      );
       if (!mounted) return;
-      setState(() {
-        _registeredUrl = url;
-        _busy = false;
-      });
+      setState(() => _busy = false);
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Face registered successfully.'),
+          content: Text(
+            'Face registered on this phone ($kEmbeddingModelMobile / server default).',
+          ),
           backgroundColor: Colors.green,
           behavior: SnackBarBehavior.floating,
         ),
@@ -90,55 +81,48 @@ class _RegisterFaceScreenState extends State<RegisterFaceScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final eid = AppSession.resolvedEmployeeIdForFaceApi;
+    final uid = AppSession.userId ?? '—';
+    final storedEmp = AppSession.laravelEmployeeId;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Register face'),
+        title: const Text('Register face on this phone'),
         backgroundColor: ColorsConfig.appColor,
         foregroundColor: Colors.white,
-        iconTheme: const IconThemeData(color: Colors.white),
       ),
-      body: SingleChildScrollView(
+      body: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Take a clear selfie once. You will be asked to blink for liveness, '
-              'then we save your photo and a secure face profile (embedding) for attendance checks. '
-              'You can update anytime.',
-              style: TextStyle(fontSize: 14, color: Colors.grey[700]),
+              'Logged-in user id: $uid',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.grey[900],
+              ),
             ),
-            const SizedBox(height: 20),
-            if (_registeredUrl != null) ...[
-              const Text(
-                'Current photo',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: AspectRatio(
-                  aspectRatio: 1,
-                  child: Image.network(
-                    _registeredUrl!,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => Container(
-                      color: Colors.grey.shade200,
-                      alignment: Alignment.center,
-                      child: const Icon(Icons.broken_image_outlined),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-            ],
+            const SizedBox(height: 6),
+            Text(
+              storedEmp != null
+                  ? 'API employee_id: $storedEmp (used for registration).'
+                  : (eid != null
+                      ? 'Using numeric user id as employee_id: $eid.'
+                      : 'No numeric employee id resolved.'),
+              style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              eid == null
+                  ? 'Sign in again after the API returns employee_id or a numeric user id.'
+                  : 'Uses the same ML Kit + FaceNet pipeline as attendance. '
+                      'Web-only face registration is not enough for check-in from this app.',
+              style: TextStyle(fontSize: 14, color: Colors.grey[800]),
+            ),
+            const SizedBox(height: 24),
             FilledButton.icon(
-              onPressed: _busy ? null : _captureAndSave,
-              style: FilledButton.styleFrom(
-                backgroundColor: ColorsConfig.blueBorderColor,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
+              onPressed: _busy || eid == null ? null : _captureAndRegister,
               icon: _busy
                   ? const SizedBox(
                       width: 22,
@@ -148,13 +132,11 @@ class _RegisterFaceScreenState extends State<RegisterFaceScreen> {
                         color: Colors.white,
                       ),
                     )
-                  : const Icon(Icons.camera_alt),
-              label: Text(
-                _busy
-                    ? 'Saving…'
-                    : (_registeredUrl == null
-                        ? 'Capture & register face'
-                        : 'Update face photo'),
+                  : const Icon(Icons.camera_alt_outlined),
+              label: Text(_busy ? 'Saving…' : 'Capture & register face'),
+              style: FilledButton.styleFrom(
+                backgroundColor: ColorsConfig.appColor,
+                padding: const EdgeInsets.symmetric(vertical: 14),
               ),
             ),
           ],

@@ -1,4 +1,6 @@
 rules_version = '2';
+// Requires Firebase Authentication. Laravel-only mobile sessions have no `request.auth`
+// and cannot read/write `users` or `attendance` here — those flows use the Laravel API instead.
 service cloud.firestore {
   match /databases/{database}/documents {
 

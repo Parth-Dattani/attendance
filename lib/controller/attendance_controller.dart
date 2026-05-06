@@ -1,11 +1,14 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 
 import '../screen/screen.dart';
+import '../service/laravel_client_api_service.dart';
+import '../utils/app_session.dart';
+import '../utils/shared_preferences_helper.dart';
+import '../utils/user_role_utils.dart';
 
 class AttendanceController extends GetxController {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -34,14 +37,17 @@ class AttendanceController extends GetxController {
     super.onInit();
     fetchOfficeLocation();
 
-    FirebaseAuth.instance.authStateChanges().listen((user) {
-      if (user != null) {
-        initialDataLoad();
-      }
-    });
+    if (AppSession.isLoggedIn) {
+      initialDataLoad();
+    } else {
+      isLoading.value = false;
+    }
   }
 
   Future<void> fetchOfficeLocation() async {
+    if (LaravelClientApiService.hasBearerToken) {
+      return;
+    }
     try {
       DocumentSnapshot doc =
           await _firestore.collection('settings').doc('office_location').get();
@@ -192,6 +198,16 @@ class AttendanceController extends GetxController {
   }
 
   Future<void> fetchTeamUserCount() async {
+    if (LaravelClientApiService.hasBearerToken) {
+      try {
+        final emps = await LaravelClientApiService.fetchEmployees();
+        teamUserCount.value = emps.length;
+      } catch (e) {
+        debugPrint("fetchTeamUserCount (API): $e");
+        teamUserCount.value = 0;
+      }
+      return;
+    }
     try {
       final q = await _firestore
           .collection('users')
@@ -207,15 +223,38 @@ class AttendanceController extends GetxController {
   Future<void> initialDataLoad() async {
     try {
       isLoading.value = true;
-      String uid = FirebaseAuth.instance.currentUser!.uid;
+      final uid = AppSession.userId;
+      if (uid == null || uid.isEmpty) {
+        isLoading.value = false;
+        return;
+      }
+
+      if (LaravelClientApiService.hasBearerToken) {
+        final r = AppSession.cachedApiRole?.trim();
+        userRole.value =
+            (r != null && r.isNotEmpty) ? r : 'user';
+        if (isAdminLikeRole(userRole.value)) {
+          await fetchTeamUserCount();
+        }
+        attendanceList.clear();
+        checkTodayStatus();
+        isLoading.value = false;
+        return;
+      }
 
       DocumentSnapshot userDoc =
           await _firestore.collection('users').doc(uid).get();
       if (userDoc.exists) {
         userRole.value = userDoc.get('role') ?? 'user';
+      } else {
+        userRole.value = 'user';
+      }
+      final apiRole = AppSession.cachedApiRole;
+      if (apiRole != null && apiRole.isNotEmpty) {
+        userRole.value = apiRole;
       }
 
-      if (userRole.value == 'admin') {
+      if (isAdminLikeRole(userRole.value)) {
         await fetchTeamUserCount();
       }
 
@@ -227,11 +266,14 @@ class AttendanceController extends GetxController {
   }
 
   void startAttendanceStream() {
-    String? uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
+    if (LaravelClientApiService.hasBearerToken) {
+      return;
+    }
+    final uid = AppSession.userId;
+    if (uid == null || uid.isEmpty) return;
 
     Query query = _firestore.collection('attendance');
-    if (userRole.value != 'admin') {
+    if (!isAdminLikeRole(userRole.value)) {
       query = query.where('uid', isEqualTo: uid);
     }
 
@@ -336,11 +378,25 @@ class AttendanceController extends GetxController {
   }
 
   Future<void> logout() async {
-    await FirebaseAuth.instance.signOut();
+    await LaravelClientApiService.logoutRemote();
+    AppSession.clearMemory();
+    await sharedPreferencesHelper.clearPrefData();
+    await sharedPreferencesHelper.clearPrefDataByKey('email');
+    await sharedPreferencesHelper.clearPrefDataByKey('password');
+    await sharedPreferencesHelper.storeBoolPrefData('isLogin', false);
     Get.offAllNamed(LoginScreen.pageId);
   }
 
   Future<void> deleteAttendance(String id) async {
+    if (LaravelClientApiService.hasBearerToken) {
+      Get.snackbar(
+        'Attendance',
+        'Records are managed on the server for API sign-in.',
+        backgroundColor: Colors.orange,
+        colorText: Colors.white,
+      );
+      return;
+    }
     try {
       await _firestore.collection('attendance').doc(id).delete();
       Get.snackbar("Deleted", "Record removed successfully",

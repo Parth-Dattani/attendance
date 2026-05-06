@@ -1,3 +1,6 @@
+# Local overrides (optional copy of assets/env/app.env)
+.env
+
 # Miscellaneous
 *.class
 *.log

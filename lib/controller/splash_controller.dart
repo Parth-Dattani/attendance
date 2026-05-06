@@ -1,10 +1,8 @@
 import 'dart:async';
-import 'dart:math';
 import 'package:get/get.dart';
 import '../screen/screen.dart';
+import '../utils/app_session.dart';
 import '../utils/shared_preferences_helper.dart';
-import 'controller.dart';
-
 
 class SplashController extends GetxController{
   var isZoomingIn = true.obs;
@@ -26,14 +24,15 @@ class SplashController extends GetxController{
   }
 
   void checkLogin() async {
-    // SharedPrefs mathi login status fetch karo
+    AppSession.restoreFromPrefs();
     bool isLogin = await sharedPreferencesHelper.retrievePrefBoolData('isLogin');
 
-    if (isLogin) {
+    if (isLogin && AppSession.isLoggedIn) {
       // Jo login hoy to direct Attendance Screen
       Get.offAllNamed(AttendanceScreen.pageId);
     } else {
-      // Jo login na hoy to Login Screen par jao
+      AppSession.clearMemory();
+      await sharedPreferencesHelper.storeBoolPrefData('isLogin', false);
       Get.offAllNamed(LoginScreen.pageId);
     }
   }

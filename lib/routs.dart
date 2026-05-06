@@ -35,6 +35,21 @@ final List<GetPage> appPages = [
   ),
 
   GetPage(
+    name: UserListScreen.pageId,
+    page: () => const UserListScreen(),
+  ),
+
+  GetPage(
+    name: EmployeeFacesScreen.pageId,
+    page: () => const EmployeeFacesScreen(),
+  ),
+
+  GetPage(
+    name: AdminRegisterEmployeeFaceScreen.pageId,
+    page: () => const AdminRegisterEmployeeFaceScreen(),
+  ),
+
+  GetPage(
     name: RegisterFaceScreen.pageId,
     page: () => const RegisterFaceScreen(),
   ),

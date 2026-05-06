@@ -1,19 +1,33 @@
 import 'package:connect_now/constant/color_config.dart';
 import 'package:connect_now/routs.dart';
-import 'package:connect_now/screen/splash_screen.dart';
+import 'package:connect_now/screen/screen.dart';
+import 'package:connect_now/service/laravel_client_api_service.dart';
+import 'package:connect_now/utils/app_session.dart';
 import 'package:connect_now/utils/shared_preferences_helper.dart';
 import 'package:flutter/material.dart';
-import 'package:get/get_navigation/src/root/get_material_app.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:get/get.dart';
 
 import 'firebase_options.dart';
 import 'package:firebase_core/firebase_core.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await dotenv.load(fileName: 'assets/env/app.env');
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
   await sharedPreferencesHelper.getSharedPreferencesInstance();
+  AppSession.restoreFromPrefs();
+
+  LaravelClientApiService.onUnauthorized = () async {
+    AppSession.clearMemory();
+    await sharedPreferencesHelper.clearPrefData();
+    await sharedPreferencesHelper.storeBoolPrefData('isLogin', false);
+    await Future<void>.delayed(Duration.zero);
+    Get.offAllNamed(LoginScreen.pageId);
+  };
+
   runApp(const MyApp());
 }
 

@@ -6,8 +6,55 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 
 import '../controller/attendance_controller.dart';
+import '../service/laravel_client_api_service.dart';
+import '../utils/app_session.dart';
+import '../utils/user_role_utils.dart';
 import '../widgets/custom_drawer.dart';
 import 'attendance_detail_screen.dart';
+import 'face_scan_kiosk_screen.dart';
+
+int? _rosterEmployeeId(Map<String, dynamic> m) {
+  final v = m['id'] ?? m['employee_id'];
+  if (v is int) return v;
+  return int.tryParse(v?.toString() ?? '');
+}
+
+String _rosterEmployeeName(Map<String, dynamic> m) {
+  final n = m['name']?.toString().trim();
+  if (n != null && n.isNotEmpty) return n;
+  final id = _rosterEmployeeId(m);
+  return id != null ? 'Employee #$id' : 'Employee';
+}
+
+Future<List<Map<String, dynamic>>> _rosterEmployeesForSession(
+  AttendanceController controller,
+) async {
+  final list = await LaravelClientApiService.fetchEmployees();
+  final admin = isAdminLikeRole(controller.userRole.value);
+  var rows = list
+      .map((e) => Map<String, dynamic>.from(e))
+      .where((m) => _rosterEmployeeId(m) != null)
+      .toList();
+  if (!admin) {
+    final mine = AppSession.resolvedEmployeeIdForFaceApi;
+    if (mine != null) {
+      rows = rows.where((m) => _rosterEmployeeId(m) == mine).toList();
+    }
+    if (rows.isEmpty) {
+      final email = AppSession.userEmail?.trim().toLowerCase();
+      if (email != null && email.isNotEmpty) {
+        for (final m in list) {
+          final mm = Map<String, dynamic>.from(m);
+          if ((mm['email']?.toString().toLowerCase()) == email) {
+            rows = [mm];
+            break;
+          }
+        }
+      }
+    }
+  }
+  return rows;
+}
 
 class AttendanceScreen extends GetView<AttendanceController> {
   static const pageId = "/AttendanceScreen";
@@ -15,7 +62,9 @@ class AttendanceScreen extends GetView<AttendanceController> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey[50],
+      backgroundColor: LaravelClientApiService.hasBearerToken
+          ? const Color(0xFFF0F4F8)
+          : Colors.grey[50],
       drawer: const CommonDrawer(),
       appBar: AppBar(
         backgroundColor: ColorsConfig.appColor,
@@ -28,9 +77,11 @@ class AttendanceScreen extends GetView<AttendanceController> {
           ),
         ),
         title: Text(
-          controller.userRole.value == 'admin'
-              ? 'Admin Dashboard'
-              : 'User Attendance',
+          LaravelClientApiService.hasBearerToken
+              ? 'Attendance'
+              : (isAdminLikeRole(controller.userRole.value)
+                  ? 'Admin Dashboard'
+                  : 'User Attendance'),
           style: CustomTextStyle.appBarText,
         ),
         iconTheme: const IconThemeData(color: Colors.white),
@@ -48,23 +99,85 @@ class AttendanceScreen extends GetView<AttendanceController> {
 
         return SingleChildScrollView(
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (controller.userRole.value != 'admin') _buildUserHeader(),
-              if (controller.userRole.value == 'admin') ...[
+              if (LaravelClientApiService.hasBearerToken)
+                _buildApiSessionBanner(),
+              if (!isAdminLikeRole(controller.userRole.value)) _buildUserHeader(),
+              if (isAdminLikeRole(controller.userRole.value)) ...[
                 const SizedBox(height: 12),
                 _buildStatsGrid(),
-                _buildWeeklyChart(),
+                if (!LaravelClientApiService.hasBearerToken)
+                  _buildWeeklyChart(),
               ],
+              if (LaravelClientApiService.hasBearerToken)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                  child: _AttendanceApiEmployeesPanel(controller: controller),
+                ),
               if (controller.attendanceList.isEmpty &&
-                  !controller.isLoading.value)
+                  !controller.isLoading.value &&
+                  !LaravelClientApiService.hasBearerToken)
                 _buildEmptyState()
-              else
+              else if (controller.attendanceList.isNotEmpty)
                 _buildAttendanceList(context),
             ],
           ),
         );
       }),
       floatingActionButton: _buildFAB(),
+    );
+  }
+
+  Widget _buildApiSessionBanner() {
+    final name = AppSession.userName?.trim();
+    final email = AppSession.userEmail?.trim();
+    final line = (name != null && name.isNotEmpty)
+        ? 'Signed in as $name'
+        : (email != null && email.isNotEmpty ? email : 'API session');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Material(
+        color: Colors.white,
+        elevation: 0,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () {},
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Icon(Icons.cloud_done_rounded,
+                    color: ColorsConfig.appColor, size: 22),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        line,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                        ),
+                      ),
+                      Text(
+                        'Select an employee below, then add attendance with face.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey[600],
+                          height: 1.25,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -133,20 +246,20 @@ class AttendanceScreen extends GetView<AttendanceController> {
           Row(
             children: [
               _buildStatCard(
-                controller.userRole.value == 'admin'
+                isAdminLikeRole(controller.userRole.value)
                     ? "Present (today)"
                     : "Present",
-                controller.userRole.value == 'admin'
+                isAdminLikeRole(controller.userRole.value)
                     ? controller.adminTodayDistinctPresent.toString()
                     : controller.monthlyPresentDays.toString(),
                 Colors.green,
               ),
               const SizedBox(width: 10),
               _buildStatCard(
-                controller.userRole.value == 'admin'
+                isAdminLikeRole(controller.userRole.value)
                     ? "Absent (today)"
                     : "Absent",
-                controller.userRole.value == 'admin'
+                isAdminLikeRole(controller.userRole.value)
                     ? controller.adminTodayAbsentCount.toString()
                     : controller.monthlyAbsentDays.toString(),
                 Colors.red,
@@ -360,7 +473,7 @@ class AttendanceScreen extends GetView<AttendanceController> {
     dynamic record,
     DateTime recordDate,
   ) {
-    final isAdmin = controller.userRole.value == 'admin';
+    final isAdmin = isAdminLikeRole(controller.userRole.value);
     final pending = record['clockOutTime'] == null;
     final verified = record['locationVerified'] == true;
 
@@ -522,27 +635,31 @@ class AttendanceScreen extends GetView<AttendanceController> {
   Widget _buildFAB() {
     return Obx(() {
       if (controller.isLoading.value) return const SizedBox.shrink();
-      bool isAdmin = controller.userRole.value == 'admin';
+      final bool isAdminLike = isAdminLikeRole(controller.userRole.value);
       bool isCheckedIn = controller.isCheckedIn.value;
 
       return FloatingActionButton.extended(
         backgroundColor:
-            (isAdmin || !isCheckedIn) ? Colors.green : Colors.orange,
+            (isAdminLike || !isCheckedIn) ? Colors.green : Colors.orange,
         label: Text(
-          isAdmin || !isCheckedIn ? "CHECK IN" : "CHECK OUT",
+          isAdminLike || !isCheckedIn ? "CHECK IN" : "CHECK OUT",
           style: const TextStyle(color: Colors.white),
         ),
         icon: Icon(
-          isAdmin || !isCheckedIn ? Icons.add : Icons.logout,
+          isAdminLike || !isCheckedIn ? Icons.add : Icons.logout,
           color: Colors.white,
         ),
-        onPressed: () => Get.to(
-          () => AttendanceDetailScreen(
-            recordId: isAdmin
-                ? null
-                : (isCheckedIn ? controller.todayRecordId.value : null),
-          ),
-        ),
+        onPressed: () {
+          if (isAdminLike) {
+            Get.to(() => const FaceScanKioskScreen());
+            return;
+          }
+          Get.to(
+            () => AttendanceDetailScreen(
+              recordId: isCheckedIn ? controller.todayRecordId.value : null,
+            ),
+          );
+        },
       );
     });
   }
@@ -635,4 +752,219 @@ class AttendanceScreen extends GetView<AttendanceController> {
           ],
         ),
       );
+}
+
+/// API session: roster from `GET /client/employees` with **Add** → face attendance.
+class _AttendanceApiEmployeesPanel extends StatefulWidget {
+  const _AttendanceApiEmployeesPanel({required this.controller});
+
+  final AttendanceController controller;
+
+  @override
+  State<_AttendanceApiEmployeesPanel> createState() =>
+      _AttendanceApiEmployeesPanelState();
+}
+
+class _AttendanceApiEmployeesPanelState extends State<_AttendanceApiEmployeesPanel> {
+  bool _loading = true;
+  String? _error;
+  List<Map<String, dynamic>> _employees = [];
+  int? _selectedEmployeeId;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final rows = await _rosterEmployeesForSession(widget.controller);
+      if (!mounted) return;
+      setState(() {
+        _employees = rows;
+        _loading = false;
+        if (_selectedEmployeeId == null && rows.isNotEmpty) {
+          _selectedEmployeeId = _rosterEmployeeId(rows.first);
+        } else if (_selectedEmployeeId != null &&
+            !rows.any((m) => _rosterEmployeeId(m) == _selectedEmployeeId)) {
+          _selectedEmployeeId =
+              rows.isNotEmpty ? _rosterEmployeeId(rows.first) : null;
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  String _dropdownLabel(Map<String, dynamic> m) {
+    final name = _rosterEmployeeName(m);
+    final code = m['employee_code']?.toString().trim();
+    if (code != null && code.isNotEmpty) return '$name · $code';
+    return name;
+  }
+
+  void _openAddAttendance() {
+    final id = _selectedEmployeeId;
+    if (id == null) return;
+    Get.to(
+      () => AttendanceDetailScreen(
+        preselectedLaravelEmployeeId: id,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      elevation: 1,
+      shadowColor: Colors.black26,
+      borderRadius: BorderRadius.circular(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(18, 16, 12, 14),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  ColorsConfig.appColor,
+                  ColorsConfig.appColor.withValues(alpha: 0.85),
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.groups_rounded, color: Colors.white, size: 26),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Employee',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Choose from the list, then add attendance',
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: _load,
+                  icon: const Icon(Icons.refresh, color: Colors.white),
+                  tooltip: 'Refresh list',
+                ),
+              ],
+            ),
+          ),
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.all(28),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_error != null)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                _error!,
+                style: TextStyle(color: Colors.red[800], fontSize: 13),
+              ),
+            )
+          else if (_employees.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(20),
+              child: Text('No employees returned from the API.'),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 18, 16, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Select employee',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.grey[700],
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<int>(
+                    key: ValueKey<int?>(_selectedEmployeeId),
+                    initialValue: _selectedEmployeeId,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: Colors.grey.shade50,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 4,
+                      ),
+                    ),
+                    hint: const Text('Choose employee'),
+                    items: _employees
+                        .map((m) {
+                          final id = _rosterEmployeeId(m);
+                          if (id == null) return null;
+                          return DropdownMenuItem<int>(
+                            value: id,
+                            child: Text(
+                              _dropdownLabel(m),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          );
+                        })
+                        .whereType<DropdownMenuItem<int>>()
+                        .toList(),
+                    onChanged: (v) => setState(() => _selectedEmployeeId = v),
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton.icon(
+                    onPressed:
+                        _selectedEmployeeId == null ? null : _openAddAttendance,
+                    icon: const Icon(Icons.face_retouching_natural),
+                    label: const Text('Add attendance with face'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: ColorsConfig.appColor,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
