@@ -10,3 +10,5 @@ export 'admin_register_employee_face_screen.dart';
 export 'register_face_screen.dart';
 export 'face_scan_kiosk_screen.dart';
 export 'kiosk_employee_pick_screen.dart';
+export 'company_office_admin_screen.dart';
+export 'assign_company_admin_screen.dart';

@@ -1,10 +1,10 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:get/get.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../screen/screen.dart';
-import '../service/laravel_auth_service.dart';
-import '../service/laravel_client_api_service.dart';
 import '../utils/app_session.dart';
 import '../utils/shared_preferences_helper.dart';
 
@@ -59,35 +59,55 @@ class LoginController extends GetxController {
       final email = emailController.text.trim();
       final password = passwordController.text.trim();
 
-      final result = await LaravelAuthService.login(
+      // Firebase Login
+      UserCredential userCredential = await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: email,
         password: password,
       );
-      await sharedPreferencesHelper.storePrefData(kPrefApiAuthToken, result.token);
-      await AppSession.persist(
-        userId: result.userId,
-        email: result.email,
-        name: result.name,
-      );
-      if (result.loginUserMap != null) {
-        await AppSession.mergeFromApiUserMap(result.loginUserMap!);
-      }
-      try {
-        final apiUser = await LaravelClientApiService.fetchCurrentUser();
-        await AppSession.mergeFromApiUserMap(apiUser);
-      } catch (_) {
-        // Profile still comes from login response if /client/user fails
-      }
-      await sharedPreferencesHelper.storeBoolPrefData('isLogin', true);
 
-      Get.offAllNamed(AttendanceScreen.pageId);
-    } on LaravelAuthException catch (e) {
-      await sharedPreferencesHelper.clearPrefDataByKey(kPrefApiAuthToken);
-      AppSession.clearMemory();
-      _showSnack('Login Failed', e.message);
+      User? user = userCredential.user;
+
+      if (user != null) {
+        // Fetch user data from Firestore to get role and name
+        DocumentSnapshot userDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .get();
+
+        if (userDoc.exists) {
+          Map<String, dynamic> userData = userDoc.data() as Map<String, dynamic>;
+          
+          await AppSession.persist(
+            userId: user.uid,
+            email: user.email ?? email,
+            name: userData['name'] ?? '',
+          );
+
+          // Store role in session
+          if (userData['role'] != null) {
+            AppSession.cachedApiRole = userData['role'];
+            await sharedPreferencesHelper.storePrefData(kPrefSessionApiRole, userData['role']);
+          }
+        } else {
+          // If doc doesn't exist, just persist basic auth info
+          await AppSession.persist(
+            userId: user.uid,
+            email: user.email ?? email,
+            name: user.displayName ?? '',
+          );
+        }
+
+        await sharedPreferencesHelper.storeBoolPrefData('isLogin', true);
+        
+        _showSnack('Success', 'Login Successful', backgroundColor: Colors.green);
+        
+        // Go to Home Screen instead of Attendance directly if needed, 
+        // but user requested to "enter the app", usually Home is the start.
+        Get.offAllNamed(HomeScreen.pageId);
+      }
+    } on FirebaseAuthException catch (e) {
+      _showSnack('Login Failed', e.message ?? 'An error occurred');
     } catch (e) {
-      await sharedPreferencesHelper.clearPrefDataByKey(kPrefApiAuthToken);
-      AppSession.clearMemory();
       _showSnack('Login Failed', e.toString());
     } finally {
       isLoading.value = false;

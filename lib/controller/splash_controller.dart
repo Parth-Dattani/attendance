@@ -28,8 +28,8 @@ class SplashController extends GetxController{
     bool isLogin = await sharedPreferencesHelper.retrievePrefBoolData('isLogin');
 
     if (isLogin && AppSession.isLoggedIn) {
-      // Jo login hoy to direct Attendance Screen
-      Get.offAllNamed(AttendanceScreen.pageId);
+      // Jo login hoy to direct Home Screen (General Dashboard)
+      Get.offAllNamed(HomeScreen.pageId);
     } else {
       AppSession.clearMemory();
       await sharedPreferencesHelper.storeBoolPrefData('isLogin', false);

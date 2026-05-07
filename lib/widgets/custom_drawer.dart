@@ -1,9 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:connect_now/constant/color_config.dart';
 import 'package:connect_now/screen/screen.dart';
-import 'package:connect_now/service/laravel_client_api_service.dart';
 import 'package:connect_now/utils/user_role_utils.dart';
 import 'package:connect_now/utils/utils.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -12,7 +12,7 @@ class CommonDrawer extends StatelessWidget {
 
   Future<void> _logout() async {
     Get.back();
-    await LaravelClientApiService.logoutRemote();
+    await FirebaseAuth.instance.signOut();
     AppSession.clearMemory();
     await sharedPreferencesHelper.clearPrefData();
     await sharedPreferencesHelper.clearPrefDataByKey('email');
@@ -37,17 +37,6 @@ class CommonDrawer extends StatelessWidget {
       );
     }
 
-    if (LaravelClientApiService.hasBearerToken) {
-      return Drawer(
-        child: _drawerColumn(
-          context,
-          name: AppSession.userName ?? 'User',
-          email: AppSession.userEmail ?? '',
-          role: AppSession.cachedApiRole ?? 'user',
-        ),
-      );
-    }
-
     return Drawer(
       child: FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         future: FirebaseFirestore.instance
@@ -60,15 +49,9 @@ class CommonDrawer extends StatelessWidget {
           }
 
           final data = snapshot.data?.data();
-          final name = AppSession.userName ??
-              data?['name']?.toString() ??
-              'User';
-          final email = AppSession.userEmail ??
-              data?['email']?.toString() ??
-              '';
-          final role = AppSession.cachedApiRole ??
-              data?['role']?.toString() ??
-              'user';
+          final name = data?['name']?.toString() ?? AppSession.userName ?? 'User';
+          final email = data?['email']?.toString() ?? AppSession.userEmail ?? '';
+          final role = data?['role']?.toString() ?? AppSession.cachedApiRole ?? 'user';
 
           return _drawerColumn(context, name: name, email: email, role: role);
         },
@@ -83,7 +66,14 @@ class CommonDrawer extends StatelessWidget {
     required String role,
   }) {
     final isAdminLike = isAdminLikeRole(role);
-    final roleLabel = isAdminLike ? 'Admin' : 'Employee';
+    final isSuperAdmin = role == 'super_admin';
+    
+    String roleLabel = 'Employee';
+    if (isSuperAdmin) {
+      roleLabel = 'Super Admin';
+    } else if (isAdminLike) {
+      roleLabel = 'Admin';
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -132,49 +122,74 @@ class CommonDrawer extends StatelessWidget {
                 title: 'Attendance',
                 onTap: () {
                   Get.back();
-                  Get.offAllNamed(AttendanceScreen.pageId);
+                  Get.toNamed(AttendanceScreen.pageId); // Changed offAllNamed to toNamed
                 },
+              ),
+              
+              if (isAdminLike) ...[
+                const Divider(),
+                Padding(
+                  padding: const EdgeInsets.only(left: 16, top: 8, bottom: 4),
+                  child: Text("Admin Features", style: TextStyle(color: Colors.grey[600], fontSize: 12, fontWeight: FontWeight.bold)),
+                ),
+                _buildDrawerItem(
+                  context: context,
+                  icon: Icons.people_outline,
+                  title: 'Employees List',
+                  onTap: () {
+                    Get.back();
+                    Get.toNamed(UserListScreen.pageId);
+                  },
+                ),
+                _buildDrawerItem(
+                  context: context,
+                  icon: Icons.location_on_outlined,
+                  title: 'Office Location',
+                  onTap: () {
+                    Get.back();
+                    Get.toNamed(CompanyOfficeAdminScreen.pageId);
+                  },
+                ),
+                if (isSuperAdmin)
+                  _buildDrawerItem(
+                    context: context,
+                    icon: Icons.business_outlined,
+                    title: 'Assign Company',
+                    onTap: () {
+                      Get.back();
+                      Get.toNamed(AssignCompanyAdminScreen.pageId);
+                    },
+                  ),
+              ],
+              
+              const Divider(),
+              Padding(
+                padding: const EdgeInsets.only(left: 16, top: 8, bottom: 4),
+                child: Text("Face ID", style: TextStyle(color: Colors.grey[600], fontSize: 12, fontWeight: FontWeight.bold)),
               ),
               _buildDrawerItem(
                 context: context,
-                icon: Icons.people_outline,
-                title: 'Employees',
+                icon: Icons.face_retouching_natural,
+                title: 'Register My Face',
                 onTap: () {
                   Get.back();
-                  Get.toNamed(UserListScreen.pageId);
-                },
-              ),
-              _buildDrawerItem(
-                context: context,
-                icon: Icons.face_unlock_outlined,
-                title: 'Face registrations',
-                onTap: () {
-                  Get.back();
-                  Get.toNamed(EmployeeFacesScreen.pageId);
+                  Get.toNamed(RegisterFaceScreen.pageId);
                 },
               ),
               if (isAdminLike)
                 _buildDrawerItem(
                   context: context,
                   icon: Icons.admin_panel_settings_outlined,
-                  title: 'Register employee face',
+                  title: 'Register Employee Face',
                   onTap: () {
                     Get.back();
                     Get.toNamed(AdminRegisterEmployeeFaceScreen.pageId);
                   },
                 ),
-              _buildDrawerItem(
-                context: context,
-                icon: Icons.face_retouching_natural,
-                title: 'Register face on this phone',
-                onTap: () {
-                  Get.back();
-                  Get.toNamed(RegisterFaceScreen.pageId);
-                },
-              ),
             ],
           ),
         ),
+        const Divider(),
         _buildDrawerItem(
           context: context,
           icon: Icons.logout,

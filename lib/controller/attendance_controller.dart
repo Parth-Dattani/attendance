@@ -1,11 +1,11 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 
 import '../screen/screen.dart';
-import '../service/laravel_client_api_service.dart';
 import '../utils/app_session.dart';
 import '../utils/shared_preferences_helper.dart';
 import '../utils/user_role_utils.dart';
@@ -16,7 +16,6 @@ class AttendanceController extends GetxController {
   var attendanceList = <Map<String, dynamic>>[].obs;
   var isLoading = true.obs;
   var userRole = 'user'.obs;
-  /// Employees with role `user` (for admin "absent today" = team − present today).
   var teamUserCount = 0.obs;
   final DateFormat formatter = DateFormat('dd MMM yyyy hh:mm a');
 
@@ -45,9 +44,6 @@ class AttendanceController extends GetxController {
   }
 
   Future<void> fetchOfficeLocation() async {
-    if (LaravelClientApiService.hasBearerToken) {
-      return;
-    }
     try {
       DocumentSnapshot doc =
           await _firestore.collection('settings').doc('office_location').get();
@@ -55,10 +51,6 @@ class AttendanceController extends GetxController {
         officeLat.value = doc.get('lat') ?? 0.0;
         officeLng.value = doc.get('lng') ?? 0.0;
         officeRadius.value = (doc.get('radius') ?? 100).toDouble();
-        debugPrint(
-            "Office Location Loaded: ${officeLat.value}, ${officeLng.value}");
-      } else {
-        debugPrint("Office location document not found in Firestore!");
       }
     } catch (e) {
       debugPrint("Error fetching office location: $e");
@@ -100,6 +92,13 @@ class AttendanceController extends GetxController {
     return "${hours}h ${minutes}m";
   }
 
+  int get monthlyAbsentDays {
+    DateTime now = DateTime.now();
+    int workingDaysTillNow = now.day - _sundaysTillNow;
+    int absent = workingDaysTillNow - monthlyPresentDays;
+    return absent < 0 ? 0 : absent;
+  }
+
   int get _sundaysTillNow {
     DateTime now = DateTime.now();
     int count = 0;
@@ -109,13 +108,6 @@ class AttendanceController extends GetxController {
       }
     }
     return count;
-  }
-
-  int get monthlyAbsentDays {
-    DateTime now = DateTime.now();
-    int workingDaysTillNow = now.day - _sundaysTillNow;
-    int absent = workingDaysTillNow - monthlyPresentDays;
-    return absent < 0 ? 0 : absent;
   }
 
   String get averageDailyHours {
@@ -169,8 +161,6 @@ class AttendanceController extends GetxController {
     return last7Days;
   }
 
-  /// Admin: how many **different people** have at least one clock-in **today**
-  /// (by `uid`; if `uid` missing, each record counts so list vs card stay aligned).
   int get adminTodayDistinctPresent {
     final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
     final keys = <String>{};
@@ -189,7 +179,6 @@ class AttendanceController extends GetxController {
     return keys.length;
   }
 
-  /// Admin: team members who did not check in today (needs [teamUserCount]).
   int get adminTodayAbsentCount {
     final total = teamUserCount.value;
     if (total <= 0) return 0;
@@ -198,16 +187,6 @@ class AttendanceController extends GetxController {
   }
 
   Future<void> fetchTeamUserCount() async {
-    if (LaravelClientApiService.hasBearerToken) {
-      try {
-        final emps = await LaravelClientApiService.fetchEmployees();
-        teamUserCount.value = emps.length;
-      } catch (e) {
-        debugPrint("fetchTeamUserCount (API): $e");
-        teamUserCount.value = 0;
-      }
-      return;
-    }
     try {
       final q = await _firestore
           .collection('users')
@@ -229,29 +208,12 @@ class AttendanceController extends GetxController {
         return;
       }
 
-      if (LaravelClientApiService.hasBearerToken) {
-        final r = AppSession.cachedApiRole?.trim();
-        userRole.value =
-            (r != null && r.isNotEmpty) ? r : 'user';
-        if (isAdminLikeRole(userRole.value)) {
-          await fetchTeamUserCount();
-        }
-        attendanceList.clear();
-        checkTodayStatus();
-        isLoading.value = false;
-        return;
-      }
-
       DocumentSnapshot userDoc =
           await _firestore.collection('users').doc(uid).get();
       if (userDoc.exists) {
         userRole.value = userDoc.get('role') ?? 'user';
       } else {
         userRole.value = 'user';
-      }
-      final apiRole = AppSession.cachedApiRole;
-      if (apiRole != null && apiRole.isNotEmpty) {
-        userRole.value = apiRole;
       }
 
       if (isAdminLikeRole(userRole.value)) {
@@ -266,9 +228,6 @@ class AttendanceController extends GetxController {
   }
 
   void startAttendanceStream() {
-    if (LaravelClientApiService.hasBearerToken) {
-      return;
-    }
     final uid = AppSession.userId;
     if (uid == null || uid.isEmpty) return;
 
@@ -378,7 +337,7 @@ class AttendanceController extends GetxController {
   }
 
   Future<void> logout() async {
-    await LaravelClientApiService.logoutRemote();
+    await FirebaseAuth.instance.signOut();
     AppSession.clearMemory();
     await sharedPreferencesHelper.clearPrefData();
     await sharedPreferencesHelper.clearPrefDataByKey('email');
@@ -388,15 +347,6 @@ class AttendanceController extends GetxController {
   }
 
   Future<void> deleteAttendance(String id) async {
-    if (LaravelClientApiService.hasBearerToken) {
-      Get.snackbar(
-        'Attendance',
-        'Records are managed on the server for API sign-in.',
-        backgroundColor: Colors.orange,
-        colorText: Colors.white,
-      );
-      return;
-    }
     try {
       await _firestore.collection('attendance').doc(id).delete();
       Get.snackbar("Deleted", "Record removed successfully",
