@@ -5,8 +5,8 @@ import 'package:intl/intl.dart';
 
 import '../controller/attendance_controller.dart';
 import '../utils/user_role_utils.dart';
+import '../utils/utils.dart';
 import 'attendance_detail_screen.dart';
-import 'face_scan_kiosk_screen.dart';
 
 class AttendanceScreen extends GetView<AttendanceController> {
   static const pageId = "/AttendanceScreen";
@@ -22,8 +22,7 @@ class AttendanceScreen extends GetView<AttendanceController> {
           icon: const Icon(Icons.arrow_back, color: Colors.white),
           onPressed: () => Get.back(),
         ),
-        title: const Text(
-          "Attendance List",
+        title: const Text("Attendance List",
           style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w500),
         ),
         centerTitle: true,
@@ -33,43 +32,43 @@ class AttendanceScreen extends GetView<AttendanceController> {
           return const Center(child: CircularProgressIndicator());
         }
 
-        return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(15, 15, 15, 100),
-          itemCount: controller.attendanceList.length,
-          itemBuilder: (context, index) {
-            final record = controller.attendanceList[index];
-            DateTime recordDate = DateTime.parse(record['clockInTime']);
-            String formattedDate = DateFormat('dd MMM yyyy').format(recordDate);
+        return RefreshIndicator(
+          onRefresh: () => controller.fetchAttendanceFromMySQL(),
+          child: ListView.builder(
+            padding: const EdgeInsets.fromLTRB(15, 15, 15, 100),
+            itemCount: controller.attendanceList.length,
+            itemBuilder: (context, index) {
+              final record = controller.attendanceList[index];
 
-            bool showHeader = (index == 0) ||
-                (formattedDate !=
-                    DateFormat('dd MMM yyyy').format(
-                      DateTime.parse(
-                        controller.attendanceList[index - 1]['clockInTime'],
-                      ),
-                    ));
+              // MySQL કોલમ મુજબ clock_in વાપરો
+              if (record['clock_in'] == null) return const SizedBox();
 
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (showHeader) _buildDateHeader(formattedDate),
-                _buildAttendanceRecordCard(context, record, recordDate),
-              ],
-            );
-          },
+              DateTime recordDate = DateTime.parse(record['clock_in'].toString());
+              String formattedDate = DateFormat('dd MMM yyyy').format(recordDate);
+
+              bool showHeader = (index == 0) ||
+                  (formattedDate != DateFormat('dd MMM yyyy').format(
+                    DateTime.parse(controller.attendanceList[index - 1]['clock_in'].toString()),
+                  ));
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (showHeader) _buildDateHeader(formattedDate),
+                  _buildAttendanceRecordCard(context, record, recordDate),
+                ],
+              );
+            },
+          ),
         );
       }),
       floatingActionButton: _buildFAB(),
     );
   }
 
-  Widget _buildAttendanceRecordCard(
-    BuildContext context,
-    dynamic record,
-    DateTime recordDate,
-  ) {
-    final isAdmin = isAdminLikeRole(controller.userRole.value);
-    final pending = record['clockOutTime'] == null;
+  Widget _buildAttendanceRecordCard(BuildContext context, dynamic record, DateTime recordDate) {
+    final isAdmin = controller.userRole.value == 'admin';
+    final bool pending = record['clock_out'] == null || record['clock_out'] == "NULL";
 
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 6),
@@ -80,14 +79,18 @@ class AttendanceScreen extends GetView<AttendanceController> {
         contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
         leading: CircleAvatar(
           backgroundColor: pending ? const Color(0xFFFFF4E5) : const Color(0xFFE8F5E9),
-          child: Icon(pending ? Icons.access_time_filled : Icons.check_circle, color: pending ? Colors.orange : Colors.green, size: 22),
+          child: Icon(pending ? Icons.access_time_filled : Icons.check_circle,
+              color: pending ? Colors.orange : Colors.green, size: 22),
         ),
-        title: Text(record['name']?.toString().toUpperCase() ?? 'USER', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF333333))),
-        subtitle: Text("Time: ${DateFormat('hh:mm a').format(recordDate)}", style: const TextStyle(color: Color(0xFFA0A0A0), fontSize: 11)),
+        title: Text((record['name'] ?? AppSession.userName ?? 'USER').toString().toUpperCase(),
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF333333))),
+        subtitle: Text("In: ${DateFormat('hh:mm a').format(recordDate)}",
+            style: const TextStyle(color: Color(0xFFA0A0A0), fontSize: 11)),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(record['totalHours'] ?? "00:00", style: const TextStyle(color: Color(0xFF40BBFE), fontWeight: FontWeight.bold, fontSize: 15)),
+            Text(record['total_hours']?.toString() ?? "00:00",
+                style: const TextStyle(color: Color(0xFF40BBFE), fontWeight: FontWeight.bold, fontSize: 15)),
             if (isAdmin) ...[
               const SizedBox(width: 8),
               const Icon(Icons.more_vert, color: Color(0xFFD0D0D0)),
@@ -132,7 +135,7 @@ class AttendanceScreen extends GetView<AttendanceController> {
         ),
         onPressed: () {
           if (isAdmin) {
-            Get.to(() => const FaceScanKioskScreen());
+            //Get.to(() => const FaceScanKioskScreen());
           } else {
             Get.to(() => AttendanceDetailScreen(recordId: isCheckedIn ? controller.todayRecordId.value : null));
           }

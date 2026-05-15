@@ -37,29 +37,13 @@ class _AttendanceDetailScreenState extends State<AttendanceDetailScreen> {
 
   Future<void> _fetchUserInfo() async {
     if (widget.recordId == null) {
-      final uid = widget.kioskEmployeeUid ?? AppSession.userId!;
-      DocumentSnapshot userDoc =
-          await FirebaseFirestore.instance.collection('users').doc(uid).get();
-      if (userDoc.exists) {
-        setState(() {
-          nameController.text = userDoc.get('name') ?? "";
-        });
-      }
+      setState(() {
+        nameController.text = AppSession.userName ?? "";
+      });
     } else {
-      var doc = await FirebaseFirestore.instance
-          .collection('attendance')
-          .doc(widget.recordId)
-          .get();
-      if (doc.exists) {
-        var data = doc.data()!;
-        setState(() {
-          nameController.text = data['name'] ?? "";
-          if (data['clockInTime'] != null) {
-            controller.selectedClockIn.value =
-                DateTime.parse(data['clockInTime']);
-          }
-        });
-      }
+      setState(() {
+        nameController.text = AppSession.userName ?? "Employee";
+      });
     }
   }
 
@@ -95,19 +79,19 @@ class _AttendanceDetailScreenState extends State<AttendanceDetailScreen> {
                 ),
               ),
               const SizedBox(height: 30),
-              
+
               const Text(
-                "Geofence Verification",
+                "Attendance Verification",
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
               const Text(
-                "Your location will be verified against the office coordinates before marking attendance.",
+                "Click the button below to mark your current location and time in the system.",
                 style: TextStyle(fontSize: 13, color: Colors.grey),
               ),
-              
+
               const SizedBox(height: 40),
-              
+
               Obx(() {
                 bool loading = controller.isLoading.value;
                 return ElevatedButton(
@@ -142,7 +126,14 @@ class _AttendanceDetailScreenState extends State<AttendanceDetailScreen> {
     try {
       controller.isLoading.value = true;
 
-      // 1. Location Permission Check
+      // ૧. લોકેશન પરમિશન ચેક
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        controller.isLoading.value = false;
+        _showError("Please enable location services");
+        return;
+      }
+
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
@@ -153,90 +144,32 @@ class _AttendanceDetailScreenState extends State<AttendanceDetailScreen> {
         }
       }
 
-      if (permission == LocationPermission.deniedForever) {
-        controller.isLoading.value = false;
-        _showError("Location permissions are permanently denied.");
-        return;
-      }
-
-      // 2. Get Current Position
+      // ૨. કરંટ પોઝિશન મેળવો
       Position position = await Geolocator.getCurrentPosition(
           desiredAccuracy: LocationAccuracy.high);
 
-      // 3. Distance Check (Geofencing)
-      double distance = Geolocator.distanceBetween(
-        position.latitude,
-        position.longitude,
-        controller.officeLat.value,
-        controller.officeLng.value,
-      );
-
-      bool inOffice = distance <= controller.officeRadius.value;
-      
-      // If office coordinates are not set, allow marking (for testing)
-      if (controller.officeLat.value == 0 && controller.officeLng.value == 0) {
-        inOffice = true;
-      }
-
-      if (!inOffice) {
-        controller.isLoading.value = false;
-        _showError("You are outside the office range (${distance.toInt()}m away)");
-        return;
-      }
-
-      final uid = widget.kioskEmployeeUid ?? AppSession.userId!;
-      DateTime now = DateTime.now();
-
+      // ૩. MySQL માં સેવ કરો
       if (widget.recordId == null) {
-        // --- NEW CHECK IN ---
-        final data = <String, dynamic>{
-          'uid': uid,
-          'name': nameController.text.trim(),
-          'clockInTime': now.toIso8601String(),
-          'clockOutTime': null,
-          'locationVerified': true,
-          'latitude': position.latitude,
-          'longitude': position.longitude,
-          'totalHours': "00:00",
-          'timestamp': FieldValue.serverTimestamp(),
-        };
-        await FirebaseFirestore.instance.collection('attendance').add(data);
+        await controller.markAttendanceInMySQL(position);
       } else {
-        // --- CHECK OUT ---
-        DateTime clockIn = controller.selectedClockIn.value;
-        Duration diff = now.difference(clockIn);
-        if (diff.isNegative) diff = Duration.zero;
-
-        int totalMinutes = diff.inMinutes;
-        String formattedTotalHours =
-            "${(totalMinutes ~/ 60).toString().padLeft(2, '0')}:${(totalMinutes % 60).toString().padLeft(2, '0')}";
-
-        final update = <String, dynamic>{
-          'clockOutTime': now.toIso8601String(),
-          'totalHours': formattedTotalHours,
-          'checkOutLat': position.latitude,
-          'checkOutLong': position.longitude,
-        };
-        await FirebaseFirestore.instance
-            .collection('attendance')
-            .doc(widget.recordId)
-            .update(update);
+        await controller.updateAttendanceInMySQL(position);
       }
 
+      // ૪. સફળતાનો મેસેજ અને નેવિગેશન
       controller.isLoading.value = false;
-      if (mounted) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(widget.recordId == null ? "Checked In Successfully" : "Checked Out Successfully"),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
+      Get.back(); // Navigator.pop ની જગ્યાએ Get.back() વાપરો
+      _showSuccess(widget.recordId == null ? "Checked In Successfully" : "Checked Out Successfully");
+
     } catch (e) {
       controller.isLoading.value = false;
       _showError("Error: $e");
     }
+  }
+
+  void _showSuccess(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), backgroundColor: Colors.green),
+    );
   }
 
   void _showError(String msg) {

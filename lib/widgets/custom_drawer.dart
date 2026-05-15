@@ -67,7 +67,7 @@ class CommonDrawer extends StatelessWidget {
   }) {
     final isAdminLike = isAdminLikeRole(role);
     final isSuperAdmin = role == 'super_admin';
-    
+
     String roleLabel = 'Employee';
     if (isSuperAdmin) {
       roleLabel = 'Super Admin';
@@ -125,7 +125,7 @@ class CommonDrawer extends StatelessWidget {
                   Get.toNamed(AttendanceScreen.pageId); // Changed offAllNamed to toNamed
                 },
               ),
-              
+
               if (isAdminLike) ...[
                 const Divider(),
                 Padding(
@@ -141,41 +141,33 @@ class CommonDrawer extends StatelessWidget {
                     Get.toNamed(UserListScreen.pageId);
                   },
                 ),
-                _buildDrawerItem(
-                  context: context,
-                  icon: Icons.location_on_outlined,
-                  title: 'Office Location',
-                  onTap: () {
-                    Get.back();
-                    Get.toNamed(CompanyOfficeAdminScreen.pageId);
-                  },
-                ),
-                if (isSuperAdmin)
-                  _buildDrawerItem(
-                    context: context,
-                    icon: Icons.business_outlined,
-                    title: 'Assign Company',
-                    onTap: () {
-                      Get.back();
-                      Get.toNamed(AssignCompanyAdminScreen.pageId);
-                    },
-                  ),
+                // _buildDrawerItem(
+                //   context: context,
+                //   icon: Icons.location_on_outlined,
+                //   title: 'Office Location',
+                //   onTap: () {
+                //     Get.back();
+                //     Get.toNamed(CompanyOfficeAdminScreen.pageId);
+                //   },
+                // ),
+                // if (isSuperAdmin)
+                //   _buildDrawerItem(
+                //     context: context,
+                //     icon: Icons.business_outlined,
+                //     title: 'Assign Company',
+                //     onTap: () {
+                //       Get.back();
+                //       Get.toNamed(AssignCompanyAdminScreen.pageId);
+                //     },
+                //   ),
               ],
-              
+
               const Divider(),
               Padding(
                 padding: const EdgeInsets.only(left: 16, top: 8, bottom: 4),
                 child: Text("Face ID", style: TextStyle(color: Colors.grey[600], fontSize: 12, fontWeight: FontWeight.bold)),
               ),
-              _buildDrawerItem(
-                context: context,
-                icon: Icons.face_retouching_natural,
-                title: 'Register My Face',
-                onTap: () {
-                  Get.back();
-                  Get.toNamed(RegisterFaceScreen.pageId);
-                },
-              ),
+
               if (isAdminLike)
                 _buildDrawerItem(
                   context: context,
@@ -183,7 +175,7 @@ class CommonDrawer extends StatelessWidget {
                   title: 'Register Employee Face',
                   onTap: () {
                     Get.back();
-                    Get.toNamed(AdminRegisterEmployeeFaceScreen.pageId);
+                    //Get.toNamed(AdminRegisterEmployeeFaceScreen.pageId);
                   },
                 ),
             ],
